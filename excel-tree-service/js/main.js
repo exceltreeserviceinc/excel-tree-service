@@ -27,7 +27,7 @@ if (estimateForm) {
       `Project details: ${data.get("details") || "Not provided"}`,
       "",
       "Please let me know when you may be available. Thank you!"
-    ].join("\\n");
+    ].join("\n");
     const smsUrl = `sms:+19257662265?&body=${encodeURIComponent(message)}`;
     const status = document.querySelector("#form-status");
     status.textContent = "Opening your messaging app. Please review the message and tap Send to contact Rafael.";
