@@ -27,3 +27,33 @@
 @media(max-width:1100px){.menu-toggle{display:block}.main-nav{display:none;position:absolute;top:100%;left:0;right:0;background:#fff;padding:18px 22px 24px;box-shadow:0 12px 18px #00000012;flex-direction:column;align-items:stretch;gap:15px}.main-nav.open{display:flex}.main-nav .button{text-align:center}.nav-wrap{min-height:80px}}
 @media(max-width:850px){.permit-intro,.permit-cta{grid-template-columns:1fr;gap:20px}.permit-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.permit-cta-actions{align-items:flex-start}}
 @media(max-width:560px){.permit-grid{grid-template-columns:1fr}.permit-card,.permit-county,.permit-cta{padding:22px}.permit-county-links,.permit-cta-actions{flex-direction:column;align-items:stretch}.permit-cta-actions .button{text-align:center}}
+
+/* Free wood chips and emergency service */
+.main-nav{gap:15px}
+.main-nav>a:not(.button){white-space:nowrap}
+.main-nav .chips-nav{color:var(--brown);text-decoration:underline;text-underline-offset:4px}
+.emergency-strip{background:#e8e3d6;color:var(--green);border-bottom:1px solid var(--line)}
+.emergency-inner{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:16px 0}
+.emergency-inner div{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.emergency-inner a{color:var(--green);font-weight:800;white-space:nowrap;text-underline-offset:3px}
+.chips-promo{background:#f0eadc;border-bottom:1px solid var(--line);padding:38px 0}
+.chips-promo-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:30px}
+.chips-promo .eyebrow{color:var(--brown);margin:0 0 8px}
+.chips-promo h2{color:var(--green);margin:0 0 8px;font-size:clamp(1.7rem,3vw,2.4rem);line-height:1.15}
+.chips-promo p:last-child{margin:0;color:#4d584d;max-width:640px}
+.chips-hero{background:linear-gradient(120deg,#173b2b,#304d35)}
+.chips-hero .button{margin-top:12px}
+.chips-detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:60px;align-items:start;scroll-margin-top:20px}
+.chip-facts{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.chip-facts li{display:grid;grid-template-columns:105px minmax(0,1fr);gap:16px;border-bottom:1px solid var(--line);padding:20px 0}
+.chip-facts strong,.chips-detail form h2{color:var(--green)}
+.chip-facts span,.form-intro{color:var(--muted)}
+.chips-detail form h2{margin:0;font-size:1.65rem;line-height:1.2}
+.form-intro{margin:10px 0 25px}
+#chip-fallback{margin-top:20px}
+#chip-fallback label{display:block;font-weight:700;font-size:.9rem}
+#chip-message{width:100%;font:inherit;font-size:.85rem;padding:12px;border:1px solid var(--line);resize:vertical}
+.chip-copy{margin-top:10px;padding:9px 15px;font-size:.85rem}
+@media(max-width:1200px){.menu-toggle{display:block}.main-nav{display:none;position:absolute;top:100%;left:0;right:0;background:#fff;padding:18px 22px 24px;box-shadow:0 12px 18px #00000012;flex-direction:column;align-items:stretch;gap:15px}.main-nav.open{display:flex}.main-nav .button{text-align:center}.nav-wrap{min-height:80px}}
+@media(max-width:850px){.chips-detail,.chips-promo-grid{grid-template-columns:1fr;gap:25px}.chips-promo-grid .button{justify-self:start}.emergency-inner{align-items:flex-start;flex-direction:column;gap:6px}.emergency-inner div{display:block}.emergency-inner span{display:block}}
+@media(max-width:560px){.chips-promo-grid .button{width:100%}.chip-facts li{grid-template-columns:1fr;gap:4px}.chips-hero .button{width:100%}}

@@ -1,24 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://exceltreeservice.com/</loc>
-  </url>
-  <url>
-    <loc>https://exceltreeservice.com/about</loc>
-  </url>
-  <url>
-    <loc>https://exceltreeservice.com/services</loc>
-  </url>
-  <url>
-    <loc>https://exceltreeservice.com/service-areas</loc>
-  </url>
-  <url>
-    <loc>https://exceltreeservice.com/permits</loc>
-  </url>
-  <url>
-    <loc>https://exceltreeservice.com/gallery</loc>
-  </url>
-  <url>
-    <loc>https://exceltreeservice.com/contact</loc>
-  </url>
+  <url><loc>https://exceltreeservice.com/</loc></url>
+  <url><loc>https://exceltreeservice.com/about</loc></url>
+  <url><loc>https://exceltreeservice.com/services</loc></url>
+  <url><loc>https://exceltreeservice.com/service-areas</loc></url>
+  <url><loc>https://exceltreeservice.com/permits</loc></url>
+  <url><loc>https://exceltreeservice.com/gallery</loc></url>
+  <url><loc>https://exceltreeservice.com/contact</loc></url>
+  <url><loc>https://exceltreeservice.com/free-wood-chips</loc></url>
 </urlset>
