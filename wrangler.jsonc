@@ -1,8 +1,15 @@
 {
   "name": "excel-tree-service",
   "compatibility_date": "2026-12-22",
+  "main": "worker/index.mjs",
   "assets": {
-    "directory": "./excel-tree-service"
+    "directory": "./excel-tree-service",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/chips",
+      "/api/chips/*",
+      "/chip-admin*"
+    ]
   },
   "previews": {}
 }

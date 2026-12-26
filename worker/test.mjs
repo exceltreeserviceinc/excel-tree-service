@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import fs from 'node:fs';
+import worker,{validate,geocode} from './index.mjs';
+const db=new DatabaseSync(':memory:');db.exec(fs.readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
+const D1={prepare(sql){const st=db.prepare(sql);return {bind(...args){return {run:async()=>st.run(...args),first:async()=>st.get(...args)}},all:async()=>({results:st.all()})}}};
+const {privateKey,publicKey}=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+const jwk=await crypto.subtle.exportKey('jwk',publicKey);jwk.kid='test';
+const issuer='https://example-test.cloudflareaccess.com', hostname='example.test', origin='https://'+hostname, aud='test-audience';
+const env={CHIPS_DB:D1,CHIPS_ENABLED:'yes',TURNSTILE_SITE_KEY:'fictional',TURNSTILE_SECRET:'fictional',ACCESS_TEAM_DOMAIN:issuer,ACCESS_AUD:aud,ACCESS_EMAILS:'rafael@example.test',ASSETS:{fetch:async()=>new Response('website unchanged')}};
+let verify=true, locate=true;
+globalThis.fetch=async(url,opts)=>{
+ const u=new URL(url);
+ if(u.hostname==='challenges.cloudflare.com')return Response.json({success:verify,hostname,action:'chip_waitlist'});
+ if(u.hostname==='geocoding.geo.census.gov')return Response.json({result:{addressMatches:locate?[{addressComponents:{state:'CA',zip:'94565'},coordinates:{x:-121.9,y:38.0}}]:[]}});
+ if(u.origin===issuer)return Response.json({keys:[jwk]});throw Error('Unexpected network call');
+};
+async function jwt(overrides={}){const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');const content=encode({alg:'RS256',kid:'test'})+'.'+encode({iss:issuer,aud:[aud],email:'rafael@example.test',exp:Date.now()/1000+600,...overrides}); const sig=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',privateKey,new TextEncoder().encode(content));return content+'.'+Buffer.from(sig).toString('base64url');}
+const token=await jwt();
+function api(path,{method='GET',data,auth,site=origin}={},e=env){return worker.fetch(new Request(origin+path,{method,headers:{...(data?{'Content-Type':'application/json','Origin':site}:{}),...(auth?{'Cf-Access-Jwt-Assertion':auth}:{})},...(data?{body:JSON.stringify(data)}:{})}),e);}
+const sample={name:'Fictional Recipient',phone:'925-555-0100',street:'123 Fictional Street',city:'Pittsburg',zip:'94565',notes:'Any available load',consent:true,token:'fictional-token'};
+assert.equal(validate({...sample,consent:false}),null);
+assert.equal((await api('/')).status,200);
+assert.equal((await api('/api/chips/config',{},{})).status,503);
+assert.equal((await api('/api/chips/admin/list')).status,401);
+assert.equal((await api('/chip-admin')).status,401);
+assert.equal((await api('/api/chips/admin/list',{auth:await jwt({email:'other@example.test'})})).status,401);
+assert.equal((await api('/api/chips/admin/list',{auth:await jwt({aud:['wrong']})})).status,401);
+assert.equal((await api('/api/chips/admin/list',{auth:await jwt({exp:1})})).status,401);
+assert.equal((await api('/api/chips/admin/list',{auth:token.slice(0,-5)+'aaaaa'})).status,401);
+assert.equal((await api('/api/chips/request',{method:'POST',data:sample,site:'https://evil.test'})).status,403);
+verify=false;assert.equal((await api('/api/chips/request',{method:'POST',data:sample})).status,403);verify=true;
+assert.equal((await api('/api/chips/request',{method:'POST',data:sample})).status,200);
+await api('/api/chips/request',{method:'POST',data:sample});
+const get=async()=>{const response=await api('/api/chips/admin/list',{auth:token});assert.equal(response.status,200);assert.equal(response.headers.get('Cache-Control'),'no-store');return (await response.json()).requests;};
+let rows=await get();assert.equal(rows.length,1);assert.equal(rows[0].latitude,38);
+const id=rows[0].id;
+const action=async a=>{const res=await api('/api/chips/admin/update',{method:'POST',data:{id,action:a},auth:token});assert.equal(res.status,200);};
+assert.equal((await api('/api/chips/admin/update',{method:'POST',data:{id,action:'delete'}})).status,401);
+await action('delivered');assert.equal((await get())[0].status,'delivered');
+await action('reactivate');await action('permanent');await action('delivered');rows=await get();assert.equal(rows[0].status,'active');assert.equal(rows[0].deliveries,2);
+await action('archive');assert.equal((await get())[0].status,'archived');
+await action('delete');assert.equal((await get()).length,0);
+locate=false;await api('/api/chips/request',{method:'POST',data:sample});assert.equal((await get())[0].latitude,null);
+assert.deepEqual(await geocode(sample),[null,null]);
+console.log('Passed: static fallback, configuration gate, signed access restrictions, origin checks, CAPTCHA, database insert/dedupe, geocoding fallback, deliver/reactivate/regular/archive/delete, no-store.');
