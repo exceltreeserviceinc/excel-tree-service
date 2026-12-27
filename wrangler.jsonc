@@ -11,5 +11,16 @@
       "/chip-admin*"
     ]
   },
-  "previews": {}
+  "previews": {
+    "vars": {
+      "CHIPS_ENABLED": "no"
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "CHIPS_DB",
+      "database_name": "excel-chip-drops",
+      "database_id": "8371d45c-7e25-47a6-8c2f-785e70b2ff82"
+    }
+  ]
 }
