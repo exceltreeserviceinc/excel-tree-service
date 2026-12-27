@@ -25,5 +25,8 @@
     "vars": {
       "CHIPS_ENABLED": "no"
     }
+  },
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "https://withered-star-d21a.cloudflareaccess.com"
   }
 }
