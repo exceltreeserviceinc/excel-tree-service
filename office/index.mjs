@@ -1,0 +1,87 @@
+const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const decode=s=>JSON.parse(new TextDecoder().decode(b64(s)));
+let keyCache;
+export async function authorize(req,env){
+ try{
+  const issuer=env.ACCESS_TEAM_DOMAIN, aud=env.ACCESS_AUD, emails=(env.ACCESS_EMAILS||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
+  if(!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer||'')||!aud||!emails.length) return false;
+  const token=req.headers.get('Cf-Access-Jwt-Assertion')||''; if(token.length>16384)return false;
+  const parts=token.split('.'); if(parts.length!==3)return false;
+  const [h,p,s]=parts, header=decode(h), payload=decode(p), now=Date.now()/1000;
+  if(header.alg!=='RS256'||!header.kid||payload.iss!==issuer||!Array.isArray(payload.aud)||!payload.aud.includes(aud)||!Number.isFinite(payload.exp)||payload.exp<=now||(payload.nbf!==undefined&&(!Number.isFinite(payload.nbf)||payload.nbf>now))||!emails.includes(String(payload.email||'').toLowerCase()))return false;
+  let keys=keyCache?.issuer===issuer&&keyCache.until>Date.now()?keyCache.keys:null;
+  if(!keys||!keys.some(k=>k.kid===header.kid)){
+   const res=await fetch(issuer+'/cdn-cgi/access/certs',{signal:AbortSignal.timeout(5000)}); if(!res.ok)return false;
+   keys=(await res.json()).keys; if(!Array.isArray(keys))return false; keyCache={issuer,keys,until:Date.now()+300000};
+  }
+  const jwk=keys.find(k=>k.kid===header.kid&&k.kty==='RSA'); if(!jwk)return false;
+  const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  return await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,b64(s),new TextEncoder().encode(h+'.'+p));
+ }catch{return false;}
+}
+const headers={'Cache-Control':'no-store, private','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
+const res=(body,status=200)=>Response.json(body,{status,headers});
+const clean=(v,max=500)=>typeof v==='string'?v.trim().slice(0,max):'';
+const date=v=>v===''||(/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v)))?v:'';
+const money=v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000000;
+export function validate(input){
+ if(!input||!['estimate','invoice','report'].includes(input.kind))throw Error('Choose document type.');
+ const kind=input.kind, name=clean(input.name,160),address=clean(input.address,300);
+ if(!name||!address)throw Error('Customer and service address are required.');
+ const doc={kind,name,address,phone:clean(input.phone,60),email:clean(input.email,160),date:date(clean(input.date,10)),visitDate:date(clean(input.visitDate,10)),completed:date(clean(input.completed,10)),schedule:date(clean(input.schedule,10)),time:clean(input.time,20),permission:clean(input.permission,100),utility:clean(input.utility,100),notes:clean(input.notes,4000),status:clean(input.status,30),related:clean(input.related,70),actual:null};
+ if(!doc.date)throw Error('Document date required.');
+ if(!['Draft','Pending','Accepted','Declined','Completed','Unpaid','Partial','Paid','Final'].includes(doc.status))throw Error('Invalid status.');
+ if(input.actual!==null&&input.actual!==undefined){if(!money(input.actual))throw Error('Invalid actual charge.');doc.actual=input.actual;}
+ if(kind!=='report'){
+  if(!Array.isArray(input.items)||input.items.length<1||input.items.length>100)throw Error('Add between 1 and 100 services.');
+  doc.items=input.items.map(i=>{const description=clean(i.description,3000);if(!description||!money(i.cents))throw Error('Enter a description and valid price for each item.');return {description,cents:i.cents};});
+  doc.total=doc.items.reduce((sum,i)=>sum+i.cents,0);if(!money(doc.total))throw Error('Total exceeds limit.');
+  doc.paid=kind==='invoice'?input.paid??0:0;if(!money(doc.paid)||doc.paid>doc.total)throw Error('Invalid payment amount.');
+  doc.paymentDate=date(clean(input.paymentDate,10));
+ } else {
+  for(const key of ['project','species','treeId','dbh','height','canopy','health','recommendations','conclusion'])doc[key]=clean(input[key],4000);
+  if(!Array.isArray(input.photos)||input.photos.length>4)throw Error('Up to 4 photos per report.');
+  doc.photos=input.photos.map(p=>{if(typeof p.data!=='string'||p.data.length>240000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p.data)||!Number.isInteger(p.width)||!Number.isInteger(p.height)||p.width<1||p.height<1||p.width>1600||p.height>1600)throw Error('Photo is invalid or too large.');return {data:p.data,width:p.width,height:p.height,caption:clean(p.caption,300)};});
+ }
+ return doc;
+}
+async function body(req){
+ if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('Invalid request type.');
+ const reader=req.body?.getReader();if(!reader)throw Error('Missing request.');
+ let chunks=[],n=0;while(true){const {value,done}=await reader.read();if(done)break;n+=value.length;if(n>1250000){await reader.cancel();throw Error('Document is too large.');}chunks.push(value);}
+ let a=new Uint8Array(n),i=0;for(const x of chunks){a.set(x,i);i+=x.length;}return JSON.parse(new TextDecoder().decode(a));
+}
+function row(r){return {...JSON.parse(r.payload),id:r.id,revision:r.revision,number:r.number,createdAt:r.created_at};}
+export default {async fetch(req,env){
+ if(!await authorize(req,env))return new Response('Private Excel Tree Service office. Sign in with an authorized account.',{status:401,headers});
+ if(env.OFFICE_ENABLED!=='yes'||!env.OFFICE_DB)return new Response('Office app is being configured.',{status:503,headers});
+ const u=new URL(req.url),p=u.pathname,db=env.OFFICE_DB;
+ try{
+  if(p==='/api/documents'&&req.method==='GET'){
+   const q=clean(u.searchParams.get('q'),200).toLowerCase();
+   const {results}=await db.prepare(`SELECT v.id,v.revision,v.kind,v.number,v.name,v.address,v.visit_date,v.created_at,json_extract(v.payload,'$.date') AS date,json_extract(v.payload,'$.status') AS status,json_extract(v.payload,'$.total') AS total,json_extract(v.payload,'$.actual') AS actual FROM office_versions v WHERE v.revision=(SELECT MAX(revision) FROM office_versions WHERE id=v.id) AND (?='' OR instr(lower(v.name||' '||v.address||' '||v.number||' '||coalesce(json_extract(v.payload,'$.phone'),'')||' '||coalesce(json_extract(v.payload,'$.email'),'')),?)>0) ORDER BY v.created_at DESC LIMIT 300`).bind(q,q).all();return res({documents:results});
+  }
+  const match=p.match(/^\/api\/documents\/([a-f0-9-]{36})$/);
+  if(match&&req.method==='GET'){
+   const {results}=await db.prepare('SELECT * FROM office_versions WHERE id=? ORDER BY revision DESC').bind(match[1]).all();if(!results.length)return res({error:'Not found'},404);return res({versions:results.map(row)});
+  }
+  if(p==='/api/documents'&&req.method==='POST'){
+   if(req.headers.get('Origin')!==u.origin)return res({error:'Forbidden'},403);
+   let data,doc;try{data=await body(req);doc=validate(data);}catch(e){return res({error:e.message},400);}
+   let id,number,revision;
+   if(data.id){
+    if(!/^[a-f0-9-]{36}$/.test(data.id))return res({error:'Invalid record'},400);
+    const prev=await db.prepare('SELECT revision,kind,number FROM office_versions WHERE id=? ORDER BY revision DESC LIMIT 1').bind(data.id).first();
+    if(!prev)return res({error:'Not found'},404);if(prev.revision!==data.revision||prev.kind!==doc.kind)return res({error:'Record changed. Reopen its latest revision.'},409);
+    id=data.id;number=prev.number;revision=prev.revision+1;
+   }else{id=crypto.randomUUID();number=({estimate:'EST',invoice:'INV',report:'ARB'})[doc.kind]+'-'+doc.date.slice(0,4)+'-'+id.slice(0,8).toUpperCase();revision=1;}
+   try{await db.prepare('INSERT INTO office_versions (id,revision,kind,number,name,address,visit_date,payload) VALUES (?,?,?,?,?,?,?,?)').bind(id,revision,doc.kind,number,doc.name,doc.address,doc.visitDate,JSON.stringify(doc)).run();}catch(e){if(/UNIQUE|constraint/i.test(String(e)))return res({error:'Record changed. Reopen its latest revision.'},409);throw e;}
+   return res({document:{...doc,id,number,revision}},201);
+  }
+  if(p.startsWith('/api/'))return res({error:'Not found'},404);
+  if(!['GET','HEAD'].includes(req.method))return res({error:'Forbidden'},403);
+  const a=await env.ASSETS.fetch(req),h=new Headers(a.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);
+  h.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  return new Response(a.body,{status:a.status,headers:h});
+ }catch{return res({error:'Office service unavailable. Try again.'},503);}
+}};
