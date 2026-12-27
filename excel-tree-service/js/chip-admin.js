@@ -6,7 +6,10 @@ const coords=r=>Number.isFinite(r.latitude)&&Number.isFinite(r.longitude)?[r.lat
 const entries=()=>all.filter(r=>history?r.status!=='active':r.status==='active').sort((a,b)=>gps?((coords(a)?dist(gps,coords(a)):Infinity)-(coords(b)?dist(gps,coords(b)):Infinity)||0):a.created_at.localeCompare(b.created_at));
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
 const button=(label,fn,cls)=>{let b=el('button',label,cls);b.onclick=fn;b.disabled=busy;return b;};
-const link=(label,href)=>{let a=el('a',label,'action');a.href=href;if(href.startsWith('https:')){a.target='_blank';a.rel='noopener noreferrer';}return a;};
+const link=(label,href)=>{let a=el('a',label,'action');a.href=href;if(href.startsWith('https:')){a.rel='noopener noreferrer';if(!href.startsWith('https://maps.apple.com/'))a.target='_blank';}return a;};
+const appleDevice=/iPhone|iPad|iPod|Macintosh|MacIntel|MacPPC/i.test(navigator.userAgent+' '+navigator.platform);
+const appleDirections=address=>'https://maps.apple.com/?daddr='+encodeURIComponent(address)+'&dirflg=d';
+const googleDirections=address=>'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(address);
 function renderList(){
  const rows=entries(); list.replaceChildren();$('list-title').textContent=(history?t('Delivery history','Historial'):t('Available locations','Lugares disponibles'))+' · '+rows.length;
  if(!rows.length)list.append(el('p',t('No locations here. New requests appear automatically.','No hay lugares. Las nuevas solicitudes aparecen automáticamente.')));
@@ -17,9 +20,9 @@ function renderList(){
   if(r.notes)card.append(el('p',r.notes));
   card.append(el('p',r.permanent?t('Regular recipient','Receptor habitual'):'','regular-label'));
   if(r.deliveries)card.append(el('p',t('Deliveries: ','Entregas: ')+r.deliveries));
-  const actions=el('div',undefined,'actions');actions.append(link(t('Call','Llamar'),'tel:'+r.phone),link(t('Text','Mensaje'),'sms:'+r.phone),link(t('Directions','Ruta'),'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(address)));
+  const actions=el('div',undefined,'actions');actions.append(link(t('Call','Llamar'),'tel:'+r.phone),link(t('Text','Mensaje'),'sms:'+r.phone),link(appleDevice?t('Directions · Apple Maps','Ruta · Apple Maps'):t('Directions · Google Maps','Ruta · Google Maps'),appleDevice?appleDirections(address):googleDirections(address)));
   if(r.status==='active')actions.append(button(t('Delivered','Entregado'),()=>{if(confirm(t('Mark this delivery complete?','¿Marcar entrega completa?')))update(r,'delivered');},'primary'));else actions.append(button(t('Reactivate','Reactivar'),()=>update(r,'reactivate'),'primary'));card.append(actions);
-  const sub=el('div',undefined,'subactions');sub.append(button(r.permanent?t('Remove regular status','Quitar estado habitual'):t('Make regular','Hacer habitual'),()=>update(r,'permanent')));
+  const sub=el('div',undefined,'subactions');sub.append(link(appleDevice?'Google Maps':'Apple Maps',appleDevice?googleDirections(address):appleDirections(address)));sub.append(button(r.permanent?t('Remove regular status','Quitar estado habitual'):t('Make regular','Hacer habitual'),()=>update(r,'permanent')));
   if(r.status==='active')sub.append(button(t('Archive','Archivar'),()=>{if(confirm(t('Remove from active map?','¿Quitar del mapa activo?')))update(r,'archive');}));
   if(!coords(r))sub.append(button(t('Retry address','Reintentar dirección'),()=>update(r,'geocode')));
   sub.append(button(t('Set pin','Ajustar marcador'),()=>{const v=prompt(t('Enter latitude, longitude from verified map location','Ingrese latitud, longitud de ubicación verificada'));if(!v)return;const vals=v.split(',').map(x=>Number(x.trim()));if(vals.length===2&&vals.every(Number.isFinite))update(r,'pin',{latitude:vals[0],longitude:vals[1]});else say('Invalid coordinates.','Coordenadas no válidas.');}));
