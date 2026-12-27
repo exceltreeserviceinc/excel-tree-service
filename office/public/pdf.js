@@ -29,6 +29,7 @@ export function makePDF(doc){
   }
   ensure(48);block(350,y,220,32,green);txt(360,y+20,'TOTAL',11,true,'1 1 1');txt(466,y+20,cash(doc.total),12,true,'1 1 1');y+=49;
   if(doc.kind==='estimate'){
+   if(doc.haulBrush===true){ensure(40);block(42,y,528,28,'0.93 0.96 0.93');txt(52,y+18,'Haul away all brush.',10,true,green);y+=40;}
    field('Scheduled date / time',[doc.schedule,doc.time].filter(Boolean).join(' '));field('811 / permission',[doc.utility,doc.permission].filter(Boolean).join(' / '));
    heading('Estimate terms');para('Prices are valid for 90 days. Payment is due upon completion.');para('Stump grindings will be backfilled and mounded in the hole. Hauling excess grindings can double the cost of stump removal.');para('We are not responsible for damage to any underground irrigation or utility lines.');para('I have read and understood the disclaimer above.');ensure(40);txt(42,y+14,'Customer signature ____________________   Date ___________',10);y+=30;txt(42,y,'Company representative ____________________',10);
   }else{
