@@ -1,5 +1,5 @@
 {
-  "name": "excel-tree-service",
+  "name": "excel-chip-test",
   "compatibility_date": "2026-12-22",
   "main": "worker/index.mjs",
   "assets": {
@@ -11,16 +11,19 @@
       "/chip-admin*"
     ]
   },
+  "workers_dev": false,
+  "preview_urls": false,
+  "keep_vars": true,
+  "d1_databases": [
+    {
+      "binding": "CHIPS_DB",
+      "database_name": "excel-chip-drops-test",
+      "database_id": "b9463555-4551-4c45-9b4a-2adb207ae1a5"
+    }
+  ],
   "previews": {
     "vars": {
       "CHIPS_ENABLED": "no"
     }
-  },
-  "d1_databases": [
-    {
-      "binding": "CHIPS_DB",
-      "database_name": "excel-chip-drops",
-      "database_id": "8371d45c-7e25-47a6-8c2f-785e70b2ff82"
-    }
-  ]
+  }
 }
