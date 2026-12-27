@@ -27,6 +27,13 @@
     }
   },
   "vars": {
-    "ACCESS_TEAM_DOMAIN": "https://withered-star-d21a.cloudflareaccess.com"
-  }
+    "ACCESS_TEAM_DOMAIN": "https://withered-star-d21a.cloudflareaccess.com",
+    "ACCESS_AUD": "feb407d1e3b45929b11cb2d54b97fe3c6f1ebbffdacab0757472fca0caed223a"
+  },
+  "routes": [
+    {
+      "pattern": "chip-test.exceltreeservice.com",
+      "custom_domain": true
+    }
+  ]
 }
