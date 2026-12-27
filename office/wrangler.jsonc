@@ -7,6 +7,6 @@
   "assets": {"directory": "./public", "binding": "ASSETS", "run_worker_first": true},
   "keep_vars": true,
   "d1_databases": [
-    {"binding": "OFFICE_DB", "database_name": "excel-office-test", "database_id": "REPLACE_WITH_TEST_DATABASE_ID"}
+    {"binding": "OFFICE_DB", "database_name": "excel-office-test", "database_id": "05fda357-e0d3-49e3-a92b-b56e9d97d9ae"}
   ]
 }
