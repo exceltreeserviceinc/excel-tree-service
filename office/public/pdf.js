@@ -13,7 +13,8 @@ export function makePDF(doc){
  function block(x,t,w,h,color){cmds.push(color+' rg '+x+' '+(792-t-h)+' '+w+' '+h+' re f');}
  function rule(t){block(42,t,528,.6,'0.81 0.85 0.81');}
  function drawImage(name,x,t,w,h){cmds.push('q '+w+' 0 0 '+h+' '+x+' '+(792-t-h)+' cm /'+name+' Do Q');}
- function finish(){rule(749);txt(42,764,'Licensed Contractor #1096565  |  Certified Arborist WE-8505AT',8);txt(506,764,'Page '+(pages.length+1),8);const data=cmds.join('\n');pages.push(add('<< /Length '+data.length+' >>\nstream\n'+data+'\nendstream'));cmds=[];}
+ function ichthys(){cmds.push('q '+green+' RG 1.35 w 1 J 352 29 m 364 42 373 42 383 29 c 393 21 l S 352 29 m 364 16 373 16 383 29 c 393 37 l S Q');}
+ function finish(){rule(749);ichthys();txt(42,764,'Licensed Contractor #1096565  |  Certified Arborist WE-8505AT',8);txt(506,764,'Page '+(pages.length+1),8);const data=cmds.join('\n');pages.push(add('<< /Length '+data.length+' >>\nstream\n'+data+'\nendstream'));cmds=[];}
  function start(title=titles[doc.kind]){block(0,0,612,8,green);drawImage(logoName,42,21,186,63.5);txt(355,46,title,19,true,green);txt(355,66,doc.number+' / Rev '+doc.revision,10);txt(42,100,'1780 Belmont Road, Concord, CA 94520 | (925) 766-2265',9);txt(42,113,'exceltreeserviceinc@gmail.com | exceltreeservice.com',9);rule(122);y=143;}
  function ensure(n){if(y+n>727){finish();start();}}
  function heading(s){ensure(33);block(42,y,528,24,'0.93 0.96 0.93');txt(52,y+16,s,10,true,green);y+=33;}
