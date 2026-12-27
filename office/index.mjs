@@ -32,6 +32,10 @@ export function validate(input){
  if(!doc.date)throw Error('Document date required.');
  if(!['Draft','Pending','Accepted','Declined','Completed','Unpaid','Partial','Paid','Final'].includes(doc.status))throw Error('Invalid status.');
  if(input.actual!==null&&input.actual!==undefined){if(!money(input.actual))throw Error('Invalid actual charge.');doc.actual=input.actual;}
+ if(kind==='estimate'){
+  if(input.haulBrush!==undefined&&typeof input.haulBrush!=='boolean')throw Error('Invalid brush hauling selection.');
+  doc.haulBrush=input.haulBrush===true;
+ }
  if(kind!=='report'){
   if(!Array.isArray(input.items)||input.items.length<1||input.items.length>100)throw Error('Add between 1 and 100 services.');
   doc.items=input.items.map(i=>{const description=clean(i.description,3000);if(!description||!money(i.cents))throw Error('Enter a description and valid price for each item.');return {description,cents:i.cents};});
