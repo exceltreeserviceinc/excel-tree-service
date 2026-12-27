@@ -1,0 +1,24 @@
+{
+  "name": "excel-chip-test",
+  "compatibility_date": "2026-12-22",
+  "main": "worker/index.mjs",
+  "assets": {
+    "directory": "./excel-tree-service",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/chips",
+      "/api/chips/*",
+      "/chip-admin*"
+    ]
+  },
+  "workers_dev": false,
+  "preview_urls": false,
+  "keep_vars": true,
+  "d1_databases": [
+    {
+      "binding": "CHIPS_DB",
+      "database_name": "excel-chip-drops-test",
+      "database_id": "b9463555-4551-4c45-9b4a-2adb207ae1a5"
+    }
+  ]
+}
