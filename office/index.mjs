@@ -57,6 +57,9 @@ export function validate(input){
  }
  return doc;
 }
+export function sameDocument(previousPayload,doc){
+ try{return JSON.stringify(validate(JSON.parse(previousPayload)))===JSON.stringify(doc);}catch{return false;}
+}
 async function body(req){
  if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('Invalid request type.');
  const reader=req.body?.getReader();if(!reader)throw Error('Missing request.');
@@ -101,8 +104,9 @@ export default {async fetch(req,env){
    let id,number,revision;
    if(data.id){
     if(!/^[a-f0-9-]{36}$/.test(data.id))return res({error:'Invalid record'},400);
-    const prev=await db.prepare('SELECT revision,kind,number FROM office_versions WHERE id=? ORDER BY revision DESC LIMIT 1').bind(data.id).first();
+    const prev=await db.prepare('SELECT * FROM office_versions WHERE id=? ORDER BY revision DESC LIMIT 1').bind(data.id).first();
     if(!prev)return res({error:'Not found'},404);if(prev.revision!==data.revision||prev.kind!==doc.kind)return res({error:'Record changed. Reopen its latest revision.'},409);
+    if(sameDocument(prev.payload,doc))return res({document:row(prev),unchanged:true});
     id=data.id;number=prev.number;revision=prev.revision+1;
    }else{id=crypto.randomUUID();number=({estimate:'EST',invoice:'INV',report:'ARB'})[doc.kind]+'-'+doc.date.slice(0,4)+'-'+id.slice(0,8).toUpperCase();revision=1;}
    try{await db.prepare('INSERT INTO office_versions (id,revision,kind,number,name,address,visit_date,payload) VALUES (?,?,?,?,?,?,?,?)').bind(id,revision,doc.kind,number,doc.name,doc.address,doc.visitDate,JSON.stringify(doc)).run();}catch(e){if(/UNIQUE|constraint/i.test(String(e)))return res({error:'Record changed. Reopen its latest revision.'},409);throw e;}
