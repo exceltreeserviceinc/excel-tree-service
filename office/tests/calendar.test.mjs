@@ -13,7 +13,7 @@ const mock=async(url,opts)=>{
  if(url.includes('oauth2.googleapis.com')){
   const jwt=opts.body.get('assertion'),[h,p,s]=jwt.split('.');
   assert(await crypto.subtle.verify('RSASSA-PKCS1-v1_5',keys.publicKey,Buffer.from(s,'base64url'),Buffer.from(h+'.'+p)));
-  assert.equal(JSON.parse(Buffer.from(p,'base64url')).scope,'https://www.googleapis.com/auth/calendar.events');
+  assert.equal(JSON.parse(Buffer.from(p,'base64url')).scope,'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist');
   return Response.json({access_token:'fake'});
  }
  assert.equal(opts.headers.Authorization,'Bearer fake');
@@ -41,11 +41,22 @@ const diagEnv={...env,GOOGLE_CALENDAR_ID:'  test@group.calendar.google.com\n',GO
 await assert.rejects(()=>syncCalendar({...env,GOOGLE_CALENDAR_ID:'https://calendar.google.com/calendar/embed'},doc,'visit',mock),/complete shared calendar ID/);
 const denied=(reason,status)=>async(url,opts)=>{
  if(url.startsWith('https://oauth2.googleapis.com/'))return mock(url,opts);
- assert(url.includes('test%40group.calendar.google.com'));
+ assert(url.includes('test%40group.calendar.google.com')||url.endsWith('/users/me/calendarList'));
  return Response.json({error:{errors:[{reason}],message:'some private detail'}},{status});
 };
-await assert.rejects(()=>syncCalendar(diagEnv,doc,'visit',denied('notFound',404)),e=>e.message.includes('availability check failed (Google HTTP 404, notFound)')&&e.message.includes('scheduler@test.iam.gserviceaccount.com')&&e.message.includes('Configured Calendar ID: test@group.calendar.google.com.')&&!e.message.includes('some private detail')&&!e.message.includes('fake'));
+await assert.rejects(()=>syncCalendar(diagEnv,doc,'visit',denied('notFound',404)),e=>e.message.includes('registration failed (Google HTTP 404, notFound)')&&e.message.includes('scheduler@test.iam.gserviceaccount.com')&&e.message.includes('Configured Calendar ID: test@group.calendar.google.com.')&&!e.message.includes('some private detail')&&!e.message.includes('fake'));
 await assert.rejects(()=>syncCalendar(diagEnv,doc,'visit',denied('accessNotConfigured',403)),/Enable the Google Calendar API/);
 overlap=false;
 await assert.rejects(()=>syncCalendar(diagEnv,{...doc,id:'new'},'visit',async(url,opts)=>opts.method==='POST'&&!url.includes('oauth2.googleapis.com')?Response.json({error:{errors:[{reason:'forbidden'}]}},{status:403}):mock(url,opts)),/appointment creation failed \(Google HTTP 403, forbidden\)/);
 console.log('Sanitized diagnostic tests passed');
+
+let registered=false,initialChecks=0;
+await syncCalendar(diagEnv,{...doc,id:'registration-test'},'visit',async(url,opts)=>{
+ if(url.endsWith('/users/me/calendarList')){
+  assert.equal(opts.method,'POST');assert.equal(JSON.parse(opts.body).id,'test@group.calendar.google.com');registered=true;return Response.json({accessRole:'writer'});
+ }
+ if(url.includes('/events?')&&opts.method==='GET'){initialChecks++;if(!registered)return Response.json({error:{errors:[{reason:'notFound'}]}},{status:404});}
+ return mock(url,opts);
+});
+assert(registered);assert.equal(initialChecks,2);
+console.log('Calendar registration fallback test passed');
