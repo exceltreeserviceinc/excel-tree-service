@@ -48,8 +48,9 @@ export async function syncCalendar(env,doc,kind,fetcher=fetch){
   const known=['accessNotConfigured','SERVICE_DISABLED','insufficientPermissions','ACCESS_TOKEN_SCOPE_INSUFFICIENT','forbidden','notFound','authError','requiredAccessLevel','rateLimitExceeded','userRateLimitExceeded','quotaExceeded','dailyLimitExceeded','PERMISSION_DENIED','NOT_FOUND'];
   const reason=reasons.find(x=>known.includes(x));
   const advice=reasons.some(x=>['accessNotConfigured','SERVICE_DISABLED'].includes(x))?'Enable the Google Calendar API in the service account project.':r.status===404?'Calendar not found or not shared with the service account.':r.status===403?'Check that the service account can edit the calendar.':r.status===401?'Google rejected the access token.':'Google Calendar could not complete the request.';
+  const idHint=r.status===404?' Configured Calendar ID: '+calendarId+'.':'';
   const email=typeof serviceEmail==='string'&&/^[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com$/i.test(serviceEmail)?' Service account: '+serviceEmail+'.':'';
-  throw new CalendarError('Calendar '+stage+' failed (Google HTTP '+r.status+(reason?', '+reason:'')+'). '+advice+([403,404].includes(r.status)?email:''),503);
+  throw new CalendarError('Calendar '+stage+' failed (Google HTTP '+r.status+(reason?', '+reason:'')+'). '+advice+([403,404].includes(r.status)?email:'')+idHint,503);
  };
  const query=new URLSearchParams({timeMin:start.toISOString(),timeMax:end.toISOString(),singleEvents:'true',showDeleted:'false',maxResults:'2500'});
  for(let page=0;page<5;page++){
