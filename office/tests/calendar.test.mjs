@@ -44,7 +44,7 @@ const denied=(reason,status)=>async(url,opts)=>{
  assert(url.includes('test%40group.calendar.google.com'));
  return Response.json({error:{errors:[{reason}],message:'some private detail'}},{status});
 };
-await assert.rejects(()=>syncCalendar(diagEnv,doc,'visit',denied('notFound',404)),e=>e.message.includes('availability check failed (Google HTTP 404, notFound)')&&e.message.includes('scheduler@test.iam.gserviceaccount.com')&&!e.message.includes('some private detail'));
+await assert.rejects(()=>syncCalendar(diagEnv,doc,'visit',denied('notFound',404)),e=>e.message.includes('availability check failed (Google HTTP 404, notFound)')&&e.message.includes('scheduler@test.iam.gserviceaccount.com')&&e.message.includes('Configured Calendar ID: test@group.calendar.google.com.')&&!e.message.includes('some private detail')&&!e.message.includes('fake'));
 await assert.rejects(()=>syncCalendar(diagEnv,doc,'visit',denied('accessNotConfigured',403)),/Enable the Google Calendar API/);
 overlap=false;
 await assert.rejects(()=>syncCalendar(diagEnv,{...doc,id:'new'},'visit',async(url,opts)=>opts.method==='POST'&&!url.includes('oauth2.googleapis.com')?Response.json({error:{errors:[{reason:'forbidden'}]}},{status:403}):mock(url,opts)),/appointment creation failed \(Google HTTP 403, forbidden\)/);
