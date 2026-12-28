@@ -1,3 +1,4 @@
+import {syncCalendar,CalendarError} from './calendar.mjs';
 import {makePDF} from './public/pdf.js';
 const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const decode=s=>JSON.parse(new TextDecoder().decode(b64(s)));
@@ -36,9 +37,15 @@ export function validate(input){
  if(kind==='estimate'){
   if(input.haulBrush!==undefined&&typeof input.haulBrush!=='boolean')throw Error('Invalid brush hauling selection.');
   doc.haulBrush=input.haulBrush===true;
+  doc.visitTime=clean(input.visitTime,5);
+  for(const [k,defaultValue] of [['visitDuration',30],['workDuration',120]]){
+   const value=input[k]===undefined||input[k]===''?defaultValue:Number(input[k]);
+   if(!Number.isInteger(value)||value<15||value>720||value%15!==0)throw Error('Invalid appointment duration.');
+   doc[k]=value;
+  }
  }
  if(kind!=='report'){
-  if(!Array.isArray(input.items)||input.items.length<1||input.items.length>100)throw Error('Add between 1 and 100 services.');
+  if(!Array.isArray(input.items)||(input.items.length<1&&!(kind==='estimate'&&doc.status==='Draft'))||input.items.length>100)throw Error('Add between 1 and 100 services.');
   doc.items=input.items.map(i=>{const description=clean(i.description,3000);if(!description||!money(i.cents))throw Error('Enter a description and valid price for each item.');return {description,cents:i.cents};});
   doc.total=doc.items.reduce((sum,i)=>sum+i.cents,0);if(!money(doc.total))throw Error('Total exceeds limit.');
   doc.paid=kind==='invoice'?input.paid??0:0;if(!money(doc.paid)||doc.paid>doc.total)throw Error('Invalid payment amount.');
@@ -70,10 +77,19 @@ export default {async fetch(req,env){
   if(pdfMatch&&['GET','HEAD'].includes(req.method)){
    const record=await db.prepare('SELECT * FROM office_versions WHERE id=? AND revision=?').bind(pdfMatch[1],Number(pdfMatch[2])).first();
    if(!record)return res({error:'Document revision not found'},404);
-   const doc=row(record), bytes=makePDF(doc);
+   const doc=row(record);if(doc.kind==='estimate'&&!doc.items?.length)return res({error:'Add services before creating a PDF.'},400);const bytes=makePDF(doc);
    const filename=String(doc.number).replace(/[^A-Za-z0-9_-]/g,'_')+'-rev'+doc.revision+'.pdf';
    const disposition=u.searchParams.get('download')==='1'?'attachment':'inline';
    return new Response(req.method==='HEAD'?null:bytes,{headers:{...headers,'Content-Type':'application/pdf','Content-Disposition':disposition+'; filename="'+filename+'"','Content-Length':String(bytes.length),'X-Frame-Options':'DENY'}});
+  }
+  const calendarMatch=p.match(/^\/api\/documents\/([a-f0-9-]{36})\/calendar$/);
+  if(calendarMatch&&req.method==='POST'){
+   if(req.headers.get('Origin')!==u.origin)return res({error:'Forbidden'},403);
+   let data;try{data=await body(req);}catch{return res({error:'Invalid appointment request.'},400);}
+   const record=await db.prepare('SELECT * FROM office_versions WHERE id=? ORDER BY revision DESC LIMIT 1').bind(calendarMatch[1]).first();
+   if(!record)return res({error:'Not found'},404);
+   if(record.revision!==data.revision)return res({error:'Record changed. Reopen its latest revision.'},409);
+   try{return res(await syncCalendar(env,row(record),data.kind));}catch(e){return res({error:e instanceof CalendarError?e.message:'Could not connect to Google Calendar. Try again.'},e instanceof CalendarError?e.status:503);}
   }
   const match=p.match(/^\/api\/documents\/([a-f0-9-]{36})$/);
   if(match&&req.method==='GET'){
@@ -99,3 +115,4 @@ export default {async fetch(req,env){
   return new Response(a.body,{status:a.status,headers:h});
  }catch{return res({error:'Office service unavailable. Try again.'},503);}
 }};
+
