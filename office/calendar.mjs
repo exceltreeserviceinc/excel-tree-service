@@ -13,6 +13,23 @@ export function localStart(date,time){
  return matches[0];
 }
 async function token(env,fetcher){
+ const oauthNames=['GOOGLE_OAUTH_CLIENT_ID','GOOGLE_OAUTH_CLIENT_SECRET','GOOGLE_OAUTH_REFRESH_TOKEN'];
+ if(oauthNames.some(name=>env[name]!==undefined)){
+  const [client_id,client_secret,refresh_token]=oauthNames.map(name=>String(env[name]||'').trim());
+  if(!client_id||!client_secret||!refresh_token)throw new CalendarError('Calendar OAuth setup is incomplete. Configure all three OAuth credentials.',503);
+  let r,data;
+  try{
+   r=await fetcher(tokenURL,{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',client_id,client_secret,refresh_token}),signal:AbortSignal.timeout(10000)});
+   data=await r.json();
+  }catch{throw new CalendarError('Google Calendar OAuth sign-in could not be completed. Try again.',503);}
+  if(!r.ok||typeof data?.access_token!=='string'||!data.access_token){
+   if(data?.error==='invalid_grant')throw new CalendarError('Google Calendar authorization expired or was revoked. Reconnect the business Google account.',503);
+   if(data?.error==='invalid_client')throw new CalendarError('Google Calendar OAuth client credentials were rejected. Check the client ID and secret.',503);
+   throw new CalendarError('Google Calendar OAuth sign-in failed. Check the connection settings.',503);
+  }
+  return {access:data.access_token,oauth:true};
+ }
+
  let key,account,assertion;
  try{
   account=JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON);
@@ -37,7 +54,7 @@ export async function syncCalendar(env,doc,kind,fetcher=fetch){
  const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(doc.id+':'+kind))),x=>x.toString(16).padStart(2,'0')).join('');
  const calendarId=String(env.GOOGLE_CALENDAR_ID||'').trim();
  if(!/^[^\s@]+@group\.calendar\.google\.com$/.test(calendarId))throw new CalendarError('GOOGLE_CALENDAR_ID must be the complete shared calendar ID ending in @group.calendar.google.com, not a URL.',503);
- const {access,serviceEmail}=await token(env,fetcher),base='https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendarId)+'/events';
+ const {access,serviceEmail,oauth}=await token(env,fetcher),base='https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendarId)+'/events';
  const call=(suffix='',method='GET',data)=>fetcher(base+suffix,{method,headers:{Authorization:'Bearer '+access,...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(10000)});
  const fail=async(r,stage)=>{
   let reasons=[];
@@ -47,7 +64,7 @@ export async function syncCalendar(env,doc,kind,fetcher=fetch){
   }catch{}
   const known=['accessNotConfigured','SERVICE_DISABLED','insufficientPermissions','ACCESS_TOKEN_SCOPE_INSUFFICIENT','forbidden','notFound','authError','requiredAccessLevel','rateLimitExceeded','userRateLimitExceeded','quotaExceeded','dailyLimitExceeded','PERMISSION_DENIED','NOT_FOUND'];
   const reason=reasons.find(x=>known.includes(x));
-  const advice=reasons.some(x=>['accessNotConfigured','SERVICE_DISABLED'].includes(x))?'Enable the Google Calendar API in the service account project.':r.status===404?'Calendar not found or not shared with the service account.':r.status===403?'Check that the service account can edit the calendar.':r.status===401?'Google rejected the access token.':'Google Calendar could not complete the request.';
+  const advice=reasons.some(x=>['accessNotConfigured','SERVICE_DISABLED'].includes(x))?'Enable the Google Calendar API in the Google Cloud project.':r.status===404?(oauth?'Calendar not found or not accessible to the connected business Google account.':'Calendar not found or not shared with the service account.'):r.status===403?(oauth?'Check that the connected business Google account owns this calendar and granted permission to manage its events.':'Check that the service account can edit the calendar.'):r.status===401?'Google rejected the access token.':'Google Calendar could not complete the request.';
   const idHint=r.status===404?' Configured Calendar ID: '+calendarId+'.':'';
   const email=typeof serviceEmail==='string'&&/^[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com$/i.test(serviceEmail)?' Service account: '+serviceEmail+'.':'';
   throw new CalendarError('Calendar '+stage+' failed (Google HTTP '+r.status+(reason?', '+reason:'')+'). '+advice+([403,404].includes(r.status)?email:'')+idHint,503);
@@ -55,7 +72,7 @@ export async function syncCalendar(env,doc,kind,fetcher=fetch){
  const query=new URLSearchParams({timeMin:start.toISOString(),timeMax:end.toISOString(),singleEvents:'true',showDeleted:'false',maxResults:'2500'});
  for(let page=0;page<5;page++){
   let r=await call('?'+query);
-  if(page===0&&r.status===404){
+  if(!oauth&&page===0&&r.status===404){
    // Sharing no longer automatically adds a calendar to the service account's list.
    // Register only the configured calendar, and never change its access permissions.
    const registration=await fetcher('https://www.googleapis.com/calendar/v3/users/me/calendarList',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({id:calendarId}),signal:AbortSignal.timeout(10000)});
