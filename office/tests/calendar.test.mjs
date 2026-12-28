@@ -36,3 +36,16 @@ assert.equal(Object.keys(stored).length,2);
 assert.equal(Object.values(stored)[1].end.dateTime,'2027-01-05T20:00:00.000Z');
 overlap=true;await assert.rejects(()=>syncCalendar(env,doc,'work',mock),/overlaps/);
 console.log('Calendar tests passed: signature, timezone, DST, create, reschedule, duration, conflict');
+
+const diagEnv={...env,GOOGLE_CALENDAR_ID:'  test@group.calendar.google.com\n',GOOGLE_SERVICE_ACCOUNT_JSON:JSON.stringify({...JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON),client_email:'scheduler@test.iam.gserviceaccount.com'})};
+await assert.rejects(()=>syncCalendar({...env,GOOGLE_CALENDAR_ID:'https://calendar.google.com/calendar/embed'},doc,'visit',mock),/complete shared calendar ID/);
+const denied=(reason,status)=>async(url,opts)=>{
+ if(url.startsWith('https://oauth2.googleapis.com/'))return mock(url,opts);
+ assert(url.includes('test%40group.calendar.google.com'));
+ return Response.json({error:{errors:[{reason}],message:'some private detail'}},{status});
+};
+await assert.rejects(()=>syncCalendar(diagEnv,doc,'visit',denied('notFound',404)),e=>e.message.includes('availability check failed (Google HTTP 404, notFound)')&&e.message.includes('scheduler@test.iam.gserviceaccount.com')&&!e.message.includes('some private detail'));
+await assert.rejects(()=>syncCalendar(diagEnv,doc,'visit',denied('accessNotConfigured',403)),/Enable the Google Calendar API/);
+overlap=false;
+await assert.rejects(()=>syncCalendar(diagEnv,{...doc,id:'new'},'visit',async(url,opts)=>opts.method==='POST'&&!url.includes('oauth2.googleapis.com')?Response.json({error:{errors:[{reason:'forbidden'}]}},{status:403}):mock(url,opts)),/appointment creation failed \(Google HTTP 403, forbidden\)/);
+console.log('Sanitized diagnostic tests passed');

@@ -27,7 +27,7 @@ async function token(env,fetcher){
  }catch{throw new CalendarError('Calendar credentials are not configured correctly.',503);}
  const r=await fetcher(tokenURL,{method:'POST',body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion}),signal:AbortSignal.timeout(10000)});
  if(!r.ok)throw new CalendarError('Google Calendar sign-in failed. Check the service account key.',503);
- const data=await r.json();if(!data.access_token)throw new CalendarError('Google Calendar sign-in failed.',503);return data.access_token;
+ const data=await r.json();if(!data.access_token)throw new CalendarError('Google Calendar sign-in failed.',503);return {access:data.access_token,serviceEmail:account.client_email};
 }
 export async function syncCalendar(env,doc,kind,fetcher=fetch){
  if(doc.kind!=='estimate'||!['visit','work'].includes(kind))throw new CalendarError('Choose an estimate appointment or work appointment.');
@@ -35,12 +35,25 @@ export async function syncCalendar(env,doc,kind,fetcher=fetch){
  if(!Number.isInteger(duration)||duration<15||duration>720||duration%15!==0)throw new CalendarError('Choose a duration from 15 minutes to 12 hours.');
  const start=localStart(visit?doc.visitDate:doc.schedule,visit?doc.visitTime:doc.time),end=new Date(start.getTime()+duration*60000);
  const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(doc.id+':'+kind))),x=>x.toString(16).padStart(2,'0')).join('');
- const access=await token(env,fetcher),base='https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(env.GOOGLE_CALENDAR_ID)+'/events';
+ const calendarId=String(env.GOOGLE_CALENDAR_ID||'').trim();
+ if(!/^[^\s@]+@group\.calendar\.google\.com$/.test(calendarId))throw new CalendarError('GOOGLE_CALENDAR_ID must be the complete shared calendar ID ending in @group.calendar.google.com, not a URL.',503);
+ const {access,serviceEmail}=await token(env,fetcher),base='https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendarId)+'/events';
  const call=(suffix='',method='GET',data)=>fetcher(base+suffix,{method,headers:{Authorization:'Bearer '+access,...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(10000)});
- const fail=r=>{throw new CalendarError([401,403,404].includes(r.status)?'Google Calendar access denied. Check the calendar ID and service account sharing.':'Google Calendar could not save the appointment. Try again.',503);};
+ const fail=async(r,stage)=>{
+  let reasons=[];
+  try{
+   const d=await r.json(),error=d?.error;
+   reasons=[...(Array.isArray(error?.errors)?error.errors.map(e=>e.reason):[]),...(Array.isArray(error?.details)?error.details.map(e=>e.reason):[])];
+  }catch{}
+  const known=['accessNotConfigured','SERVICE_DISABLED','insufficientPermissions','ACCESS_TOKEN_SCOPE_INSUFFICIENT','forbidden','notFound','authError','requiredAccessLevel','rateLimitExceeded','userRateLimitExceeded','quotaExceeded','dailyLimitExceeded','PERMISSION_DENIED','NOT_FOUND'];
+  const reason=reasons.find(x=>known.includes(x));
+  const advice=reasons.some(x=>['accessNotConfigured','SERVICE_DISABLED'].includes(x))?'Enable the Google Calendar API in the service account project.':r.status===404?'Calendar not found or not shared with the service account.':r.status===403?'Check that the service account can edit the calendar.':r.status===401?'Google rejected the access token.':'Google Calendar could not complete the request.';
+  const email=typeof serviceEmail==='string'&&/^[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com$/i.test(serviceEmail)?' Service account: '+serviceEmail+'.':'';
+  throw new CalendarError('Calendar '+stage+' failed (Google HTTP '+r.status+(reason?', '+reason:'')+'). '+advice+([403,404].includes(r.status)?email:''),503);
+ };
  const query=new URLSearchParams({timeMin:start.toISOString(),timeMax:end.toISOString(),singleEvents:'true',showDeleted:'false',maxResults:'2500'});
  for(let page=0;page<5;page++){
-  const r=await call('?'+query);if(!r.ok)fail(r);
+  const r=await call('?'+query);if(!r.ok)await fail(r,'availability check');
   const data=await r.json();
   if((data.items||[]).some(e=>e.id!==id&&e.status!=='cancelled'&&e.transparency!=='transparent'))throw new CalendarError('This time overlaps another calendar appointment. Choose a different time.',409);
   if(!data.nextPageToken)break;if(page===4)throw new CalendarError('Unable to check all calendar appointments.',503);query.set('pageToken',data.nextPageToken);
@@ -53,8 +66,8 @@ export async function syncCalendar(env,doc,kind,fetcher=fetch){
   if(old.extendedProperties?.private?.excelDocument!==doc.id||old.extendedProperties?.private?.excelAppointment!==kind)throw new CalendarError('Calendar appointment ownership could not be verified.',409);
   response=await call('/'+id+'?sendUpdates=none','PATCH',event);
  }else if(existing.status===404)response=await call('?sendUpdates=none','POST',{id,...event});
- else fail(existing);
+ else await fail(existing,'appointment lookup');
  if(response.status===409)throw new CalendarError('Calendar changed while saving. Try again.',409);
- if(!response.ok)fail(response);
+ if(!response.ok)await fail(response,existing.ok?'appointment update':'appointment creation');
  return {start:start.toISOString(),end:end.toISOString()};
 }
