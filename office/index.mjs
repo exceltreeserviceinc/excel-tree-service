@@ -1,3 +1,4 @@
+import {makePDF} from './public/pdf.js';
 const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const decode=s=>JSON.parse(new TextDecoder().decode(b64(s)));
 let keyCache;
@@ -64,6 +65,15 @@ export default {async fetch(req,env){
   if(p==='/api/documents'&&req.method==='GET'){
    const q=clean(u.searchParams.get('q'),200).toLowerCase();
    const {results}=await db.prepare(`SELECT v.id,v.revision,v.kind,v.number,v.name,v.address,v.visit_date,v.created_at,json_extract(v.payload,'$.date') AS date,json_extract(v.payload,'$.status') AS status,json_extract(v.payload,'$.total') AS total,json_extract(v.payload,'$.actual') AS actual FROM office_versions v WHERE v.revision=(SELECT MAX(revision) FROM office_versions WHERE id=v.id) AND (?='' OR instr(lower(v.name||' '||v.address||' '||v.number||' '||coalesce(json_extract(v.payload,'$.phone'),'')||' '||coalesce(json_extract(v.payload,'$.email'),'')),?)>0) ORDER BY v.created_at DESC LIMIT 300`).bind(q,q).all();return res({documents:results});
+  }
+  const pdfMatch=p.match(/^\/api\/documents\/([a-f0-9-]{36})\/revisions\/([1-9][0-9]{0,14})\/pdf$/);
+  if(pdfMatch&&['GET','HEAD'].includes(req.method)){
+   const record=await db.prepare('SELECT * FROM office_versions WHERE id=? AND revision=?').bind(pdfMatch[1],Number(pdfMatch[2])).first();
+   if(!record)return res({error:'Document revision not found'},404);
+   const doc=row(record), bytes=makePDF(doc);
+   const filename=String(doc.number).replace(/[^A-Za-z0-9_-]/g,'_')+'-rev'+doc.revision+'.pdf';
+   const disposition=u.searchParams.get('download')==='1'?'attachment':'inline';
+   return new Response(req.method==='HEAD'?null:bytes,{headers:{...headers,'Content-Type':'application/pdf','Content-Disposition':disposition+'; filename="'+filename+'"','Content-Length':String(bytes.length),'X-Frame-Options':'DENY'}});
   }
   const match=p.match(/^\/api\/documents\/([a-f0-9-]{36})$/);
   if(match&&req.method==='GET'){
