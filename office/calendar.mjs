@@ -19,13 +19,14 @@ async function token(env,fetcher){
   if(!client_id||!client_secret||!refresh_token)throw new CalendarError('Calendar OAuth setup is incomplete. Configure all three OAuth credentials.',503);
   let r,data;
   try{
-   r=await fetcher(tokenURL,{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',client_id,client_secret,refresh_token}),signal:AbortSignal.timeout(10000)});
+   r=await fetcher(tokenURL,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',client_id,client_secret,refresh_token}),signal:AbortSignal.timeout(10000)});
    data=await r.json();
   }catch{throw new CalendarError('Google Calendar OAuth sign-in could not be completed. Try again.',503);}
   if(!r.ok||typeof data?.access_token!=='string'||!data.access_token){
-   if(data?.error==='invalid_grant')throw new CalendarError('Google Calendar authorization expired or was revoked. Reconnect the business Google account.',503);
-   if(data?.error==='invalid_client')throw new CalendarError('Google Calendar OAuth client credentials were rejected. Check the client ID and secret.',503);
-   throw new CalendarError('Google Calendar OAuth sign-in failed. Check the connection settings.',503);
+   const known=['invalid_grant','invalid_client','unauthorized_client','invalid_request','unsupported_grant_type','invalid_scope','access_denied','admin_policy_enforced','temporarily_unavailable','server_error','deleted_client'];
+   const reason=known.includes(data?.error)?data.error:'unrecognized_response';
+   const advice=reason==='invalid_grant'?'Authorization expired, was revoked, or belongs to another OAuth client. Reconnect the business Google account.':reason==='invalid_client'||reason==='deleted_client'?'Check that the client ID and secret belong to the same active OAuth client.':reason==='unauthorized_client'?'Check that the refresh token was issued using your own OAuth client, not the default Playground client.':reason==='invalid_request'?'Check that all three credentials contain only their full values, without labels or quotes.':'Check the connection settings.';
+   throw new CalendarError('Google Calendar OAuth sign-in failed (HTTP '+r.status+', '+reason+'). '+advice,503);
   }
   return {access:data.access_token,oauth:true};
  }
