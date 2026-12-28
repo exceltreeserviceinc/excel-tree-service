@@ -60,3 +60,21 @@ await syncCalendar(diagEnv,{...doc,id:'registration-test'},'visit',async(url,opt
 });
 assert(registered);assert.equal(initialChecks,2);
 console.log('Calendar registration fallback test passed');
+
+const oauthEnv={...env,GOOGLE_OAUTH_CLIENT_ID:'demo-client',GOOGLE_OAUTH_CLIENT_SECRET:'demo-secret',GOOGLE_OAUTH_REFRESH_TOKEN:'demo-refresh'};
+const oauthMock=async(url,opts)=>{
+ if(url=== 'https://oauth2.googleapis.com/token'){
+  assert.equal(opts.method,'POST');
+  assert.deepEqual(Object.fromEntries(opts.body),{grant_type:'refresh_token',client_id:'demo-client',client_secret:'demo-secret',refresh_token:'demo-refresh'});
+  return Response.json({access_token:'fake'});
+ }
+ assert(!url.endsWith('/users/me/calendarList'));
+ return mock(url,opts);
+};
+await syncCalendar(oauthEnv,{...doc,id:'oauth-visit'},'visit',oauthMock);
+await syncCalendar(oauthEnv,{...doc,id:'oauth-visit',visitTime:'10:00'},'visit',oauthMock);
+await syncCalendar(oauthEnv,{...doc,id:'oauth-visit'},'work',oauthMock);
+await assert.rejects(()=>syncCalendar({...env,GOOGLE_OAUTH_CLIENT_ID:'demo-client'},doc,'visit',()=>{throw Error('must not call fetch');}),/OAuth setup is incomplete/);
+await assert.rejects(()=>syncCalendar(oauthEnv,doc,'visit',async()=>Response.json({error:'invalid_grant',error_description:'demo-secret demo-refresh'},{status:400})),e=>e.message.includes('expired or was revoked')&&!e.message.includes('demo-secret')&&!e.message.includes('demo-refresh'));
+await assert.rejects(()=>syncCalendar(oauthEnv,doc,'visit',async(url,opts)=>url.includes('oauth2.googleapis.com')?oauthMock(url,opts):Response.json({error:{errors:[{reason:'notFound'}]}},{status:404})),/availability check failed.*connected business Google account/);
+console.log('OAuth tests passed: refresh, create, reschedule, work, partial setup, expired authorization, calendar denial');
