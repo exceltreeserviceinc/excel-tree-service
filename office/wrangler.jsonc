@@ -1,12 +1,20 @@
 {
-  "name": "excel-office-test",
+  "name": "excel-office",
   "compatibility_date": "2026-12-27",
   "main": "index.mjs",
   "workers_dev": false,
   "preview_urls": false,
-  "assets": {"directory": "./public", "binding": "ASSETS", "run_worker_first": true},
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
   "keep_vars": true,
   "d1_databases": [
-    {"binding": "OFFICE_DB", "database_name": "excel-office-test", "database_id": "05fda357-e0d3-49e3-a92b-b56e9d97d9ae"}
+    {
+      "binding": "OFFICE_DB",
+      "database_name": "excel-office",
+      "database_id": "057e723f-b10c-4eb4-abe0-f9689e784b99"
+    }
   ]
 }
