@@ -21,7 +21,7 @@ async function token(env,fetcher){
   key=await crypto.subtle.importKey('pkcs8',bytes,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['sign']);
   const iat=Math.floor(Date.now()/1000);
   const header={alg:'RS256',typ:'JWT',kid:account.private_key_id};
-  const claims={iss:account.client_email,scope:'https://www.googleapis.com/auth/calendar.events',aud:tokenURL,iat,exp:iat+3600};
+  const claims={iss:account.client_email,scope:'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist',aud:tokenURL,iat,exp:iat+3600};
   const unsigned=[header,claims].map(x=>b64url(encoder.encode(JSON.stringify(x)))).join('.');
   assertion=unsigned+'.'+b64url(new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key,encoder.encode(unsigned))));
  }catch{throw new CalendarError('Calendar credentials are not configured correctly.',503);}
@@ -54,7 +54,19 @@ export async function syncCalendar(env,doc,kind,fetcher=fetch){
  };
  const query=new URLSearchParams({timeMin:start.toISOString(),timeMax:end.toISOString(),singleEvents:'true',showDeleted:'false',maxResults:'2500'});
  for(let page=0;page<5;page++){
-  const r=await call('?'+query);if(!r.ok)await fail(r,'availability check');
+  let r=await call('?'+query);
+  if(page===0&&r.status===404){
+   // Sharing no longer automatically adds a calendar to the service account's list.
+   // Register only the configured calendar, and never change its access permissions.
+   const registration=await fetcher('https://www.googleapis.com/calendar/v3/users/me/calendarList',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({id:calendarId}),signal:AbortSignal.timeout(10000)});
+   if(!registration.ok&&registration.status!==409)await fail(registration,'registration');
+   if(registration.ok){
+    const entry=await registration.json();
+    if(!['owner','writer'].includes(entry.accessRole))throw new CalendarError('Google Calendar is registered but the service account does not have edit permission.',503);
+   }
+   r=await call('?'+query);
+  }
+  if(!r.ok)await fail(r,'availability check');
   const data=await r.json();
   if((data.items||[]).some(e=>e.id!==id&&e.status!=='cancelled'&&e.transparency!=='transparent'))throw new CalendarError('This time overlaps another calendar appointment. Choose a different time.',409);
   if(!data.nextPageToken)break;if(page===4)throw new CalendarError('Unable to check all calendar appointments.',503);query.set('pageToken',data.nextPageToken);
