@@ -5,6 +5,10 @@ const cash=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).f
 let current=null,versions=[],photos=[],dirty=false,filter='',records=[],searchToken=0,historical=false;
 const note=s=>$('#notice').textContent=s;
 const preview=document.createElement('button');preview.type='button';preview.id='preview';preview.className='secondary';preview.textContent='Open PDF';$('#download').before(preview);
+const textCustomer=$('#share');textCustomer.textContent='Text customer';textCustomer.classList.remove('secondary');preview.before(textCustomer);
+const emailCustomer=document.createElement('button');emailCustomer.type='button';emailCustomer.id='emailCustomer';emailCustomer.textContent='Email customer';textCustomer.after(emailCustomer);
+const copyMessage=document.createElement('button');copyMessage.type='button';copyMessage.id='copyMessage';copyMessage.className='secondary';copyMessage.textContent='Copy message';$('#download').after(copyMessage);
+let messageMode='text';
 const api=async(path,opts={})=>{const r=await fetch(path,{cache:'no-store',...opts});let data;try{data=await r.json();}catch{throw Error('Session expired or service unavailable. Refresh to sign in.');}if(!r.ok)throw Error(data.error||'Request failed');return data;};
 const make=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt)n.textContent=txt;if(cls)n.className=cls;return n;};
 function renderRecords(){const root=$('#records');root.replaceChildren();let shown=records.filter(r=>!filter||r.kind===filter);if(!shown.length){root.append(make('p','No matching records.'));return;}for(const r of shown){const b=make('button','','record');const top=make('span','','top');top.append(make('span',r.number+' · Rev '+r.revision),make('span',r.status||''));b.append(top,make('strong',r.name),make('span',r.address),make('span',[nameOf[r.kind],r.visit_date?'Visit '+r.visit_date:r.date,r.total!==null?cash(r.total):'',r.actual!==null?'Charged '+cash(r.actual):''].filter(Boolean).join(' · ')));b.onclick=()=>open(r.id);root.append(b);}}
@@ -14,8 +18,8 @@ function field(k){return form.elements.namedItem(k)}
 function set(k,v){if(field(k))field(k).value=v??'';}
 function val(k){return field(k)?.value??'';}
 function addItem(item={description:'',cents:null}){const box=make('div','','item'),left=make('label','Service description'),right=make('label','Price ($)'),area=make('textarea'),price=make('input'),del=make('button','×');area.rows=2;area.required=true;area.value=item.description;area.className='desc';price.type='number';price.step='.01';price.min='0';price.required=true;price.inputMode='decimal';price.value=item.cents===null?'':(item.cents/100).toFixed(2);price.className='price';del.type='button';del.setAttribute('aria-label','Remove service');del.onclick=()=>{box.remove();dirty=true;update();};left.append(area);right.append(price);box.append(left,right,del);$('#items').append(box);}
-function update(){let sum=$$('.price').reduce((a,p)=>a+(cents(p.value)||0),0);$('#total').textContent=cash(sum);$('#balance').textContent=cash(sum-(cents(val('paid'))||0));preview.disabled=$('#download').disabled=dirty||!current?.id;$('#share').disabled=dirty||!current?.id;}
-function edit(d){current=structuredClone(d);historical=Boolean(d.id&&versions[0]?.revision!==d.revision);$('#home').hidden=true;$('#editor').hidden=false;form.reset();$('#heading').textContent=nameOf[d.kind];$('#revision').textContent=d.number?d.number+' · Revision '+d.revision+(historical?' (previous version)':''):'New document';
+function update(){let sum=$$('.price').reduce((a,p)=>a+(cents(p.value)||0),0);$('#total').textContent=cash(sum);$('#balance').textContent=cash(sum-(cents(val('paid'))||0));preview.disabled=$('#download').disabled=dirty||!current?.id;textCustomer.disabled=emailCustomer.disabled=copyMessage.disabled=dirty||!current?.id;}
+function edit(d){messageMode='text';current=structuredClone(d);historical=Boolean(d.id&&versions[0]?.revision!==d.revision);$('#home').hidden=true;$('#editor').hidden=false;form.reset();$('#heading').textContent=nameOf[d.kind];$('#revision').textContent=d.number?d.number+' · Revision '+d.revision+(historical?' (previous version)':''):'New document';
  field('status').replaceChildren(...statuses[d.kind].map(s=>{const o=make('option',s);o.value=s;return o;}));for(const k of ['name','address','phone','email','date','visitDate','completed','schedule','time','permission','utility','notes','status','related','paymentDate','project','species','treeId','dbh','height','canopy','health','recommendations','conclusion'])set(k,d[k]);set('date',d.date||today());set('status',d.status||'Draft');set('actual',d.actual==null?'':d.actual/100);set('paid',d.paid==null?'':d.paid/100);field('haulBrush').checked=d.kind==='estimate'&&d.haulBrush===true;
  $('#pricing').hidden=d.kind==='report';$('#reportFields').hidden=d.kind!=='report';$('#estimateFields').hidden=d.kind!=='estimate';$('#invoiceFields').hidden=d.kind!=='invoice';$('#convert').hidden=d.kind!=='estimate'||!d.id;$('#duplicate').hidden=!d.id;$('#export').hidden=!d.id;
  $('#items').replaceChildren();if(d.kind!=='report')for(const i of d.items?.length?d.items:[{description:'',cents:null}])addItem(i);
@@ -36,7 +40,33 @@ function openPDF(download=false){try{const url=pdfURL(download),link=make('a');l
 preview.onclick=()=>openPDF();
 function file(){if(!current?.id||dirty)throw Error('Save the document first.');return new File([makePDF(current)],current.number+'-rev'+current.revision+'.pdf',{type:'application/pdf'});}
 $('#download').onclick=()=>openPDF(true);
-$('#share').onclick=async()=>{try{const f=file();if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f],title:current.number});note('Share sheet closed. Confirm delivery in your email or Messages app.');}else{note('File sharing is unavailable here. Use Open PDF or Download PDF, then attach the file to an email or text.');}}catch(e){if(e.name!=='AbortError')note('Sharing is not available in this browser. Use Open PDF or Download PDF, then attach it in Mail or Messages.');}};
+function customerMessage(doc,mode='text'){
+ const label={estimate:'estimate',invoice:'invoice',report:'arborist report'}[doc.kind];
+ const greeting='Hi '+doc.name+',';
+ const address=String(doc.address||'').replace(/\s+/g,' ').trim();
+ const subject='Excel Tree Service | '+nameOf[doc.kind]+' – '+doc.number;
+ const intro='Attached is your '+label+(address?' for the property at '+address:'')+'.';
+ const closing=doc.kind==='estimate'?'Please let us know if you have any questions or would like to schedule the work.':'Please let us know if you have any questions.';
+ const body=[greeting,intro,closing,'Thank you,\nExcel Tree Service'].join(mode==='email'?'\n\n':' ');
+ return {subject,body};
+}
+async function sendCustomer(mode){
+ messageMode=mode;
+ try{
+  const f=file(),m=customerMessage(current,mode),app=mode==='email'?'Mail':'Messages';
+  const recipient=mode==='email'?current.email:current.phone;
+  if(!navigator.canShare?.({files:[f]})){note('File sharing is unavailable here. Use Copy message and Download PDF to attach it in '+app+'.');return;}
+  const data={files:[f],text:m.body};
+  if(mode==='email')data.title=m.subject;
+  if(!navigator.canShare(data)){note('Choose '+app+'. If the message is missing, use Copy message and paste it.');await navigator.share({files:[f]});}
+  else{note('Choose '+app+(recipient?' and verify '+recipient:'')+'.');await navigator.share(data);}
+  note('Check your '+app+' draft before sending. If the message is missing, use Copy message and paste it.');
+ }catch(e){if(e.name!=='AbortError')note('Sharing is not available in this browser. Use Copy message and Download PDF, then attach the file in Mail or Messages.');}
+}
+textCustomer.onclick=()=>sendCustomer('text');
+emailCustomer.onclick=()=>sendCustomer('email');
+copyMessage.onclick=async()=>{if(dirty||!current?.id)return;const m=customerMessage(current,messageMode);try{await navigator.clipboard.writeText(m.body);note('Message copied. Paste it into your text or email draft.');}catch{window.prompt('Copy this message for your customer:',m.body);}};
+
 function copy(asInvoice=false){if(dirty){note('Save changes first.');return;}const d=structuredClone(current);delete d.id;delete d.number;delete d.revision;delete d.createdAt;d.date=today();d.status=asInvoice?'Unpaid':'Draft';if(asInvoice){d.kind='invoice';d.related=current.number;d.paid=0;d.paymentDate='';d.actual=null;}else{d.completed='';d.actual=null;d.paid=0;d.paymentDate='';d.schedule='';d.time='';}versions=[];edit(d);}
 $('#export').onclick=()=>{const blob=new Blob([JSON.stringify(versions,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=make('a');a.href=url;a.download=current.number+'-private-history.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);note('Private record history downloaded. Keep it secure.');};
 $('#duplicate').onclick=()=>copy();$('#convert').onclick=()=>copy(true);
