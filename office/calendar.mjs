@@ -54,19 +54,20 @@ function sharedCalendarId(env){
  return id;
 }
 // Read the actual event, rather than treating a saved draft date as a booking.
-export async function readVisitCalendar(env,doc,fetcher=fetch){
- if(doc.kind!=='estimate')throw new CalendarError('Choose an estimate.');
- const calendarId=sharedCalendarId(env),id=await appointmentId(doc,'visit'),{access}=await token(env,fetcher);
+export async function readAppointmentCalendar(env,doc,kind,fetcher=fetch){
+ if(doc.kind!=='estimate'||!['visit','work'].includes(kind))throw new CalendarError('Choose an estimate.');
+ const calendarId=sharedCalendarId(env),id=await appointmentId(doc,kind),{access}=await token(env,fetcher);
  const r=await fetcher('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendarId)+'/events/'+id,{headers:{Authorization:'Bearer '+access},signal:AbortSignal.timeout(10000)});
  if(r.status===404)return {state:'not_scheduled'};
  if(!r.ok)throw new CalendarError('Could not check the calendar appointment.',503);
  const event=await r.json();
  if(event.status==='cancelled')return {state:'cancelled'};
- if(event.extendedProperties?.private?.excelDocument!==doc.id||event.extendedProperties?.private?.excelAppointment!=='visit')throw new CalendarError('Calendar appointment ownership could not be verified.',409);
+ if(event.extendedProperties?.private?.excelDocument!==doc.id||event.extendedProperties?.private?.excelAppointment!==kind)throw new CalendarError('Calendar appointment ownership could not be verified.',409);
  const start=event.start?.dateTime,end=event.end?.dateTime;
  if(!start||!end||!Number.isFinite(Date.parse(start))||!Number.isFinite(Date.parse(end))||Date.parse(end)<=Date.parse(start))throw new CalendarError('Could not read the calendar appointment time.',503);
  return {state:'scheduled',start,end};
 }
+export const readVisitCalendar=(env,doc,fetcher=fetch)=>readAppointmentCalendar(env,doc,'visit',fetcher);
 export async function syncCalendar(env,doc,kind,fetcher=fetch){
  if(doc.kind!=='estimate'||!['visit','work'].includes(kind))throw new CalendarError('Choose an estimate appointment or work appointment.');
  const visit=kind==='visit',duration=visit?doc.visitDuration:doc.workDuration;
@@ -111,15 +112,16 @@ export async function syncCalendar(env,doc,kind,fetcher=fetch){
  }
  const event={summary:(visit?'Estimate visit — ':'Tree work — ')+doc.name,location:doc.address,description:[doc.number,doc.phone?'Phone: '+doc.phone:''].filter(Boolean).join('\n'),start:{dateTime:start.toISOString(),timeZone:zone},end:{dateTime:end.toISOString(),timeZone:zone},colorId:visit?'9':'10',extendedProperties:{private:{excelDocument:doc.id,excelAppointment:kind}}};
  const existing=await call('/'+id);
- let response;
+ let response,rescheduled=false;
  if(existing.ok){
   const old=await existing.json();if(old.status==='cancelled')throw new CalendarError('This appointment was removed in Google Calendar. Contact the office before scheduling it again.',409);
   if(old.extendedProperties?.private?.excelDocument!==doc.id||old.extendedProperties?.private?.excelAppointment!==kind)throw new CalendarError('Calendar appointment ownership could not be verified.',409);
+  rescheduled=Date.parse(old.start?.dateTime)!==start.getTime();
   response=await call('/'+id+'?sendUpdates=none','PATCH',event);
  }else if(existing.status===404)response=await call('?sendUpdates=none','POST',{id,...event});
  else await fail(existing,'appointment lookup');
  if(response.status===409)throw new CalendarError('Calendar changed while saving. Try again.',409);
  if(!response.ok)await fail(response,existing.ok?'appointment update':'appointment creation');
- return {start:start.toISOString(),end:end.toISOString()};
+ return {start:start.toISOString(),end:end.toISOString(),rescheduled};
 }
 
