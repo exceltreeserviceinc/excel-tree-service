@@ -19,6 +19,6 @@ test('public intake verifies Turnstile and only calls the write-only Office bind
   result={...result,action:'estimate_request',hostname:'other.example'};r=await estimateIntake(request(),env);assert.equal(r.status,403);
   assert.equal(calls.length,1);
   r=await estimateIntake(request(),{});assert.equal(r.status,503);
-  result={...result,hostname:'test.example'};env.ESTIMATE_OFFICE.submit=async()=>{throw Error('private error')};r=await estimateIntake(request(),env);assert.equal(r.status,503);assert.doesNotMatch(JSON.stringify(await r.json()),/private error/);
+  result={...result,hostname:'test.example'};env.ESTIMATE_OFFICE.submit=async()=>{throw Error('private error')};r=await estimateIntake(request(),env);assert.equal(r.status,503);const failure=await r.json();assert.doesNotMatch(JSON.stringify(failure),/private error/);assert.match(failure.error,/Office connection/);
  }finally{globalThis.fetch=orig;}
 });

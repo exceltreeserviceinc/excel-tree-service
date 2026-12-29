@@ -16,7 +16,7 @@ if (estimateForm) {
   const submit = estimateForm.querySelector('button[type="submit"]');
   const textLink = document.querySelector("#estimate-text");
   const fields = ["name", "phone", "email", "address", "city", "zip", "service", "availability", "details"];
-  let token = "", widget, busy = false, saved = false, test = false;
+  let token = "", widget, busy = false, saved = false, test = false, submissionError = false;
   const sync = () => { submit.disabled = busy || saved || !token; };
   const updateText = (data) => {
     const message = [
@@ -50,9 +50,9 @@ if (estimateForm) {
       script.onload = () => {
         widget = window.turnstile.render("#estimate-verification", {
           sitekey: config.siteKey, action: "estimate_request",
-          callback: value => { token = value; if (!busy && !saved) status.textContent = ""; sync(); },
+          callback: value => { token = value; if (!busy && !saved && !submissionError) status.textContent = ""; sync(); },
           "expired-callback": () => { token = ""; sync(); },
-          "error-callback": () => { token = ""; status.textContent = "Verification unavailable. Please refresh or call Rafael."; sync(); }
+          "error-callback": () => { token = ""; if (!submissionError) status.textContent = "Verification unavailable. Please refresh or call Rafael."; sync(); }
         });
       };
       script.onerror = () => { status.textContent = "Verification unavailable. Please refresh or call Rafael."; };
@@ -63,7 +63,10 @@ if (estimateForm) {
   }
   estimateForm.addEventListener("submit", async event => {
     event.preventDefault();
-    if (busy || saved || !token || !estimateForm.reportValidity()) return;
+    if (busy || saved) return;
+    if (!token) { status.textContent = "Please complete the verification first."; return; }
+    if (!estimateForm.reportValidity()) return;
+    submissionError = false;
     const formData = new FormData(estimateForm);
     const data = Object.fromEntries(fields.map(key => [key, String(formData.get(key) || "").trim()]));
     updateText(data);
@@ -84,12 +87,18 @@ if (estimateForm) {
       status.textContent = "Request received! A draft estimate has been created. Tap the text button to notify Rafael directly.";
       submit.textContent = "Request submitted";
     } catch (e) {
+      submissionError = true;
       textLink.hidden = true;
       textLink.style.display = "none";
       status.textContent = (e.message || "Unable to submit.") + " Please try again or call Rafael. Your request is not confirmed.";
       resetVerification();
     } finally { busy = false; sync(); }
   });
+  estimateForm.addEventListener("invalid", () => {
+    submissionError = true;
+    status.textContent = "Please check the required fields above before submitting.";
+  }, true);
+  sync();
   init();
 }
 // Keep the new program visible on pages that have not been replaced.
