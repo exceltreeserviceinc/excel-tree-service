@@ -1,5 +1,5 @@
 import {addressParts,fullServiceAddress} from './public/address.js';
-import {syncCalendar,readVisitCalendar,CalendarError} from './calendar.mjs';
+import {syncCalendar,readAppointmentCalendar,CalendarError} from './calendar.mjs';
 import {makePDF} from './public/pdf.js';
 const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const decode=s=>JSON.parse(new TextDecoder().decode(b64(s)));
@@ -81,6 +81,16 @@ async function body(req){
  let chunks=[],n=0;while(true){const {value,done}=await reader.read();if(done)break;n+=value.length;if(n>1250000){await reader.cancel();throw Error('Document is too large.');}chunks.push(value);}
  let a=new Uint8Array(n),i=0;for(const x of chunks){a.set(x,i);i+=x.length;}return JSON.parse(new TextDecoder().decode(a));
 }
+// Store only last verified calendar state, separately from immutable document revisions.
+const calendarStateSchema=`CREATE TABLE IF NOT EXISTS office_calendar_state (
+ id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('visit','work')),
+ state TEXT NOT NULL CHECK(state IN ('scheduled','not_scheduled','cancelled')),
+ start TEXT, checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(id,kind))`;
+async function ensureCalendarState(db){await db.prepare(calendarStateSchema).run();}
+async function rememberCalendar(db,id,kind,result){
+ try{await ensureCalendarState(db);await db.prepare('INSERT INTO office_calendar_state(id,kind,state,start) VALUES(?,?,?,?) ON CONFLICT(id,kind) DO UPDATE SET state=excluded.state,start=excluded.start,checked_at=CURRENT_TIMESTAMP').bind(id,kind,result.state,result.start||null).run();}catch{/* A successful Google booking remains successful if the preview cache is unavailable. */}
+}
+const linkedInvoiceSQL="SELECT i.id FROM office_versions i WHERE i.kind='invoice' AND json_extract(i.payload,'$.related')=v.number AND i.revision=(SELECT MAX(revision) FROM office_versions WHERE id=i.id) ORDER BY i.created_at DESC LIMIT 1";
 function row(r){return {...JSON.parse(r.payload),id:r.id,revision:r.revision,number:r.number,createdAt:r.created_at};}
 export default {async fetch(req,env){
  if(!await authorize(req,env))return new Response('Private Excel Tree Service office. Sign in with an authorized account.',{status:401,headers});
@@ -89,7 +99,8 @@ export default {async fetch(req,env){
  try{
   if(p==='/api/documents'&&req.method==='GET'){
    const q=clean(u.searchParams.get('q'),200).toLowerCase();
-   const {results}=await db.prepare(`SELECT v.id,v.revision,v.kind,v.number,v.name,v.address,v.visit_date,v.created_at,json_extract(v.payload,'$.date') AS date,json_extract(v.payload,'$.status') AS status,json_extract(v.payload,'$.total') AS total,json_extract(v.payload,'$.actual') AS actual FROM office_versions v WHERE v.revision=(SELECT MAX(revision) FROM office_versions WHERE id=v.id) AND (?='' OR instr(lower(v.name||' '||v.address||' '||v.number||' '||coalesce(json_extract(v.payload,'$.phone'),'')||' '||coalesce(json_extract(v.payload,'$.email'),'')),?)>0) ORDER BY v.created_at DESC LIMIT 300`).bind(q,q).all();return res({documents:results});
+   await ensureCalendarState(db);
+   const {results}=await db.prepare(`SELECT v.id,v.revision,v.kind,v.number,v.name,v.address,v.visit_date,v.created_at,json_extract(v.payload,'$.date') AS date,json_extract(v.payload,'$.status') AS status,json_extract(v.payload,'$.total') AS total,json_extract(v.payload,'$.actual') AS actual,json_extract(v.payload,'$.schedule') AS schedule,coalesce(json_array_length(v.payload,'$.items'),0) AS item_count,(SELECT state FROM office_calendar_state WHERE id=v.id AND kind='visit') AS visit_state,(SELECT start FROM office_calendar_state WHERE id=v.id AND kind='visit') AS visit_start,(SELECT state FROM office_calendar_state WHERE id=v.id AND kind='work') AS work_state,(SELECT start FROM office_calendar_state WHERE id=v.id AND kind='work') AS work_start,(${linkedInvoiceSQL}) AS invoice_id FROM office_versions v WHERE v.revision=(SELECT MAX(revision) FROM office_versions WHERE id=v.id) AND (?='' OR instr(lower(v.name||' '||v.address||' '||v.number||' '||coalesce(json_extract(v.payload,'$.phone'),'')||' '||coalesce(json_extract(v.payload,'$.email'),'')),?)>0) ORDER BY v.created_at DESC LIMIT 300`).bind(q,q).all();return res({documents:results});
   }
   const pdfMatch=p.match(/^\/api\/documents\/([a-f0-9-]{36})\/revisions\/([1-9][0-9]{0,14})\/pdf$/);
   if(pdfMatch&&['GET','HEAD'].includes(req.method)){
@@ -104,7 +115,8 @@ export default {async fetch(req,env){
   if(calendarMatch&&req.method==='GET'){
    const record=await db.prepare('SELECT * FROM office_versions WHERE id=? ORDER BY revision DESC LIMIT 1').bind(calendarMatch[1]).first();
    if(!record)return res({error:'Not found'},404);
-   try{return res(await readVisitCalendar(env,row(record)));}catch(e){return res({error:e instanceof CalendarError?e.message:'Could not check Google Calendar.'},e instanceof CalendarError?e.status:503);}
+   const kind=u.searchParams.get('kind')||'visit';
+   try{const result=await readAppointmentCalendar(env,row(record),kind);await rememberCalendar(db,record.id,kind,result);return res(result);}catch(e){return res({error:e instanceof CalendarError?e.message:'Could not check Google Calendar.'},e instanceof CalendarError?e.status:503);}
   }
   if(calendarMatch&&req.method==='POST'){
    if(req.headers.get('Origin')!==u.origin)return res({error:'Forbidden'},403);
@@ -112,11 +124,11 @@ export default {async fetch(req,env){
    const record=await db.prepare('SELECT * FROM office_versions WHERE id=? ORDER BY revision DESC LIMIT 1').bind(calendarMatch[1]).first();
    if(!record)return res({error:'Not found'},404);
    if(record.revision!==data.revision)return res({error:'Record changed. Reopen its latest revision.'},409);
-   try{return res(await syncCalendar(env,row(record),data.kind));}catch(e){return res({error:e instanceof CalendarError?e.message:'Could not connect to Google Calendar. Try again.'},e instanceof CalendarError?e.status:503);}
+   try{const result=await syncCalendar(env,row(record),data.kind);await rememberCalendar(db,record.id,data.kind,{state:'scheduled',start:result.start});return res(result);}catch(e){return res({error:e instanceof CalendarError?e.message:'Could not connect to Google Calendar. Try again.'},e instanceof CalendarError?e.status:503);}
   }
   const match=p.match(/^\/api\/documents\/([a-f0-9-]{36})$/);
   if(match&&req.method==='GET'){
-   const {results}=await db.prepare('SELECT * FROM office_versions WHERE id=? ORDER BY revision DESC').bind(match[1]).all();if(!results.length)return res({error:'Not found'},404);return res({versions:results.map(row)});
+   const {results}=await db.prepare('SELECT * FROM office_versions WHERE id=? ORDER BY revision DESC').bind(match[1]).all();if(!results.length)return res({error:'Not found'},404);const linked=results[0].kind==='estimate'?await db.prepare('SELECT ('+linkedInvoiceSQL+') AS id FROM office_versions v WHERE v.id=? AND v.revision=?').bind(results[0].id,results[0].revision).first():null;return res({versions:results.map(row),invoiceId:linked?.id||null});
   }
   if(p==='/api/documents'&&req.method==='POST'){
    if(req.headers.get('Origin')!==u.origin)return res({error:'Forbidden'},403);

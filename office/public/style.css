@@ -27,3 +27,17 @@
 .estimate-status-slot{flex:0 0 auto;max-width:48%}
 .estimate-status-slot label{font-size:12px;margin:0}
 .estimate-status-slot select{font-size:16px;min-height:44px;padding:8px 10px;margin-top:3px;background:#edf4ee;color:var(--green);font-weight:650}
+
+/* Saved estimates show customer information as text; editing is intentional. */
+.customer-card-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.customer-card-heading h2{margin-bottom:0}
+.customer-card-heading button{min-width:80px;min-height:44px;padding:8px 15px}
+.customer-summary{margin-top:14px;overflow-wrap:anywhere}
+.customer-summary strong{display:block;font-size:20px;line-height:1.35;color:var(--green)}
+.customer-summary p{margin:5px 0;font-size:15px;line-height:1.45;color:#34463a}
+.estimate-layout .customer-date-fields{display:none}
+
+.record-card{background:white;border:1px solid var(--line);border-radius:14px;margin:14px 0;padding:0 12px 12px}
+.record-card .record-main{border:0;margin:0;padding:14px 4px;background:transparent}
+.record-card .record-action{width:100%;min-height:48px;font-size:16px}
+.appointment-text{display:block;text-align:center;text-decoration:none;min-height:46px;padding:12px 10px;margin:10px 0;border-radius:9px;font-weight:650}
