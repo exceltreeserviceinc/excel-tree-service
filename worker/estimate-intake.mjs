@@ -29,6 +29,7 @@ export async function estimateIntake(req,env){
   const v=await check.json();
   if(!check.ok||v.success!==true||v.action!=='estimate_request'||v.hostname!==url.hostname)return response({error:'Verification failed. Please try again.'},403);
   const {city,zip,...officeLead}=lead;
+  officeLead.streetAddress=lead.address;officeLead.city=city;officeLead.zip=zip;
   // Preserve the existing Office address format for drafts, calendars, search and PDFs.
   officeLead.address=lead.address+", "+city+", CA "+zip;
   const result=await env.ESTIMATE_OFFICE.submit(officeLead);

@@ -11,7 +11,7 @@ test('public intake verifies Turnstile and only calls the write-only Office bind
  try{
   let r=await estimateIntake(new Request('https://test.example/api/estimates/config'),env);
   assert.deepEqual(await r.json(),{siteKey:'test-site-key',test:true});
-  r=await estimateIntake(request(),env);assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true});const {city,zip,...expected}=lead;assert.deepEqual(calls[0],{...expected,address:'100 Sample Street, Concord, CA 94520'});
+  r=await estimateIntake(request(),env);assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true});const {city,zip,...expected}=lead;assert.deepEqual(calls[0],{...expected,address:'100 Sample Street, Concord, CA 94520',streetAddress:lead.address,city,zip});
   r=await estimateIntake(request(lead,'https://other.example'),env);assert.equal(r.status,403);
   r=await estimateIntake(request({...lead,phone:'bad'}),env);assert.equal(r.status,400);
   for(const invalid of [{city:''},{zip:''},{zip:'9452'},{zip:'abcde'},{address:'x'.repeat(181)}]){r=await estimateIntake(request({...lead,...invalid}),env);assert.equal(r.status,400);}
