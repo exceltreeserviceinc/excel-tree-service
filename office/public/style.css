@@ -19,3 +19,5 @@
 .estimate-layout .item textarea{min-height:76px}
 .estimate-layout #notice{scroll-margin-bottom:12px}
 @media(max-width:500px){.estimate-layout .card{padding:14px}.estimate-layout .two{gap:9px}.estimate-layout .actions button{min-height:48px}}
+
+.estimate-layout #convert{flex-basis:100%;min-height:52px;font-size:17px;background:#e9f1e9;color:var(--green);border:1px solid #a9c4ad}
