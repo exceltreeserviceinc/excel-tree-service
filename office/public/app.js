@@ -10,6 +10,87 @@ const emailCustomer=document.createElement('button');emailCustomer.type='button'
 const copyMessage=document.createElement('button');copyMessage.type='button';copyMessage.id='copyMessage';copyMessage.className='secondary';copyMessage.textContent='Copy message';$('#download').after(copyMessage);
 const copySubject=document.createElement('button');copySubject.type='button';copySubject.id='copySubject';copySubject.className='secondary';copySubject.textContent='Copy email subject';copyMessage.after(copySubject);
 let messageMode='text',busy=false;
+// One-page estimate layout; invoices and reports retain their existing form order.
+const customerCard=form.querySelector('.card'),customerHeading=customerCard.querySelector('h2');
+const notesCard=field('notes').closest('.card');
+const actionRow=$('#save').parentElement;
+const estimateLayoutSections=[];
+// Quarter-hour start-time choices, preserving legacy appointments at other times.
+const timeMenus={};
+for(const key of ['visitTime','time']){
+ const previous=field(key),select=document.createElement('select');select.name=key;
+ const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select start time';select.append(placeholder);
+ for(let minutes=0;minutes<1440;minutes+=15){
+  const h=Math.floor(minutes/60),m=minutes%60,o=document.createElement('option');
+  o.value=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+  o.textContent=(h%12||12)+':'+String(m).padStart(2,'0')+(h<12?' AM':' PM');select.append(o);
+ }
+ previous.replaceWith(select);timeMenus[key]=select;
+}
+function prepareTimeMenus(d){
+ for(const [key,select] of Object.entries(timeMenus)){
+  select.querySelector('option[data-legacy]')?.remove();
+  const value=d[key];
+  if(value&&!Array.from(select.options).some(o=>o.value===value)){
+   const o=document.createElement('option');o.value=value;o.textContent=value+' (existing time)';o.dataset.legacy='yes';select.append(o);
+  }
+ }
+}
+
+function section(title,card=false){
+ const d=document.createElement('details');d.className=card?'card estimate-fold':'estimate-fold';
+ const sum=document.createElement('summary');sum.textContent=title;d.append(sum);
+ estimateLayoutSections.push(d);return d;
+}
+const visitCard=$('#calendarFields'),visitHeading=visitCard.querySelector('h2');
+const visitFold=section('Schedule estimate visit');visitCard.append(visitFold);
+const visitContent=[...visitCard.children].filter(e=>e!==visitHeading&&e!==visitFold);
+visitFold.append(...visitContent);
+const workFold=section('Schedule work & job completion',true);form.append(workFold);
+const docFold=section('Document details');customerCard.append(docFold);
+const priceFold=section('Price adjustment');$('#estimateFields').append(priceFold);
+const toolsFold=section('More document tools');actionRow.append(toolsFold);
+const toolsGrid=document.createElement('div');toolsGrid.className='actions';toolsFold.append(toolsGrid);
+const notesFold=section('Customer request & internal notes');notesCard.append(notesFold);
+const moves=[];
+function relocate(el,dest,before=null){
+ const marker=document.createComment('original field position');el.before(marker);moves.push({el,marker,dest,before});
+}
+relocate(field('visitDate').closest('label'),visitFold,visitFold.children[1]);
+relocate(field('date').closest('label'),docFold);
+relocate(field('schedule').closest('.two'),workFold);
+relocate($('#scheduleWork'),workFold);
+relocate($('#workNotice'),workFold);
+relocate(field('completed').closest('label'),workFold);
+relocate(field('actual').closest('label'),workFold);
+relocate($('#adjust').closest('label'),priceFold);
+relocate(field('notes').closest('label'),notesFold);
+for(const el of [$('#download'),copyMessage,copySubject,$('#export'),$('#duplicate'),$('#convert')])relocate(el,toolsGrid);
+const notesMarker=document.createComment('original notes position');notesCard.before(notesMarker);
+function layoutFor(d,preserve=false){
+ const estimate=d.kind==='estimate';
+ form.classList.toggle('estimate-layout',estimate);
+ for(const {el,marker,dest,before} of moves){
+  if(estimate)dest.insertBefore(el,before&&before.parentNode===dest?before:null);
+  else marker.after(el);
+ }
+ if(estimate)customerCard.after(notesCard);else notesMarker.after(notesCard);
+ customerHeading.textContent=estimate?'Customer details':'Customer and visit';
+ visitHeading.hidden=true;
+ for(const fold of estimateLayoutSections)fold.hidden=!estimate;
+ // The calendar card is already hidden for non-estimates.
+ if(!preserve){
+  visitFold.open=Boolean(d.visitDate&&!d.items?.length);
+  notesFold.open=Boolean(d.notes);
+  for(const fold of [workFold,docFold,priceFold,toolsFold])fold.open=false;
+ }
+ $('#visitDateLabel').textContent=estimate?'Estimate visit date':'Site visit / inspection';
+ $('#visitNotice').textContent=estimate?'Choose a visit date, start time and duration.':'Choose the estimate visit date above and a start time.';
+ $('#save').textContent=estimate?'Save estimate':'Save document';
+}
+// A required input inside a collapsed section must be revealed before browser validation focuses it.
+form.addEventListener('invalid',e=>{for(let n=e.target.parentElement;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true;},true);
+
 for(let minutes=15;minutes<=720;minutes+=15){const o=document.createElement('option');o.value=minutes;o.textContent=minutes<60?minutes+' minutes':Math.floor(minutes/60)+' hr'+(minutes%60?' '+minutes%60+' min':'');form.elements.namedItem('workDuration').append(o);}
 const api=async(path,opts={})=>{const r=await fetch(path,{cache:'no-store',...opts});let data;try{data=await r.json();}catch{throw Error('Session expired or service unavailable. Refresh to sign in.');}if(!r.ok)throw Error(data.error||'Request failed');return data;};
 const make=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt)n.textContent=txt;if(cls)n.className=cls;return n;};
@@ -21,14 +102,15 @@ function set(k,v){if(field(k))field(k).value=v??'';}
 function val(k){return field(k)?.value??'';}
 function addItem(item={description:'',cents:null}){const box=make('div','','item'),left=make('label','Service description'),right=make('label','Price ($)'),area=make('textarea'),price=make('input'),del=make('button','×');area.rows=2;area.required=current?.kind!=='estimate';area.value=item.description;area.className='desc';price.type='number';price.step='.01';price.min='0';price.required=current?.kind!=='estimate';price.inputMode='decimal';price.value=item.cents===null?'':(item.cents/100).toFixed(2);price.className='price';del.type='button';del.setAttribute('aria-label','Remove service');del.onclick=()=>{box.remove();dirty=true;update();};left.append(area);right.append(price);box.append(left,right,del);$('#items').append(box);}
 function update(){let sum=$$('.price').reduce((a,p)=>a+(cents(p.value)||0),0);$('#total').textContent=cash(sum);$('#balance').textContent=cash(sum-(cents(val('paid'))||0));const blocked=busy||dirty||!current?.id||(current.kind==='estimate'&&!current.items?.length);preview.disabled=$('#download').disabled=blocked;textCustomer.disabled=emailCustomer.disabled=copyMessage.disabled=copySubject.disabled=blocked;$('#convert').disabled=blocked;$('#scheduleVisit').disabled=$('#scheduleWork').disabled=busy||historical;$('#save').disabled=busy||historical;$('#back').disabled=busy;}
-function edit(d){messageMode='text';current=structuredClone(d);historical=Boolean(d.id&&versions[0]?.revision!==d.revision);$('#home').hidden=true;$('#editor').hidden=false;form.reset();$('#heading').textContent=nameOf[d.kind];$('#revision').textContent=d.number?d.number+' · Revision '+d.revision+(historical?' (previous version)':''):'New document';
+function edit(d,preserveView=false){const scroll=window.scrollY;messageMode='text';current=structuredClone(d);historical=Boolean(d.id&&versions[0]?.revision!==d.revision);$('#home').hidden=true;$('#editor').hidden=false;form.reset();prepareTimeMenus(d);$('#heading').textContent=nameOf[d.kind];$('#revision').textContent=d.number?d.number+' · Revision '+d.revision+(historical?' (previous version)':''):'New document';
  field('status').replaceChildren(...statuses[d.kind].map(s=>{const o=make('option',s);o.value=s;return o;}));for(const k of ['name','address','phone','email','date','visitDate','visitTime','visitDuration','completed','schedule','time','workDuration','permission','utility','notes','status','related','paymentDate','project','species','treeId','dbh','height','canopy','health','recommendations','conclusion'])set(k,d[k]);set('date',d.date||today());set('visitDuration',d.visitDuration||30);set('workDuration',d.workDuration||120);set('status',d.status||'Draft');set('actual',d.actual==null?'':d.actual/100);set('paid',d.paid==null?'':d.paid/100);field('haulBrush').checked=d.kind==='estimate'&&d.haulBrush===true;
  $('#visitDateLabel').textContent=d.kind==='estimate'?'Estimate visit':'Site visit / inspection';$('#calendarFields').hidden=d.kind!=='estimate';$('#visitNotice').textContent='Choose the estimate visit date above and a start time.';$('#workNotice').textContent='Choose the work date, start time and duration.';$('#pricing').hidden=d.kind==='report';$('#reportFields').hidden=d.kind!=='report';$('#estimateFields').hidden=d.kind!=='estimate';$('#invoiceFields').hidden=d.kind!=='invoice';$('#convert').hidden=d.kind!=='estimate'||!d.id;$('#duplicate').hidden=!d.id;$('#export').hidden=!d.id;
  $('#items').replaceChildren();if(d.kind!=='report')for(const i of d.items?.length?d.items:[{description:'',cents:null}])addItem(i);
  photos=structuredClone(d.photos||[]);renderPhotos();
  $('#history').replaceChildren();for(const v of versions){const b=make('button','Rev '+v.revision+' · '+v.date,'secondary');b.type='button';b.onclick=()=>{if(!busy&&(!dirty||confirm('Discard unsaved changes?')))edit(v);};$('#history').append(b);}
+ layoutFor(d,preserveView);
  for(const el of form.querySelectorAll('input,textarea,select'))el.disabled=historical||Boolean(el.closest('[hidden]'));for(const el of ['addItem','apply','photoInput','save'])$('#'+el).disabled=historical;for(const b of $$('.item button,.photo button'))b.disabled=historical;
- dirty=false;note('');update();window.scrollTo(0,0);}
+ dirty=false;note('');update();window.scrollTo(0,preserveView?scroll:0);}
 function collect(){const d={kind:current.kind,id:current.id,revision:current.revision};for(const k of ['name','address','phone','email','date','visitDate','visitTime','visitDuration','completed','schedule','time','workDuration','permission','utility','notes','status','related','paymentDate','project','species','treeId','dbh','height','canopy','health','recommendations','conclusion'])d[k]=val(k);d.actual=cents(val('actual'));if(d.kind==='estimate')d.haulBrush=field('haulBrush').checked;if(d.kind==='report')d.photos=photos;else{d.items=$$('.item').map(x=>({description:x.querySelector('.desc').value,cents:cents(x.querySelector('.price').value)}));if(d.kind==='estimate'&&d.status==='Draft')d.items=d.items.filter(i=>i.description.trim()||i.cents!==null);d.paid=cents(val('paid'))||0;}return d;}
 function renderPhotos(){const root=$('#photos');root.replaceChildren();photos.forEach((p,i)=>{const box=make('div','','photo'),img=make('img');img.src=p.data;img.alt='Site photo '+(i+1);const l=make('label','Caption'),input=make('input');input.value=p.caption||'';input.oninput=()=>{p.caption=input.value;dirty=true;update();};l.append(input);const b=make('button','Remove photo','secondary');b.type='button';b.onclick=()=>{photos.splice(i,1);dirty=true;renderPhotos();update();};box.append(img,l,b);root.append(box);});}
 async function compress(file){const image=new Image(),url=URL.createObjectURL(file);try{image.src=url;await image.decode();const scale=Math.min(1,1200/Math.max(image.naturalWidth,image.naturalHeight));let c=document.createElement('canvas');c.width=Math.max(1,Math.round(image.naturalWidth*scale));c.height=Math.max(1,Math.round(image.naturalHeight*scale));let ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(image,0,0,c.width,c.height);let data;for(let quality=.8;quality>=.2;quality-=.1){data=c.toDataURL('image/jpeg',quality);if(data.length<=240000)break;}if(!data||data.length>240000)throw Error('Photo too complex; select a smaller one.');return {data,width:c.width,height:c.height,caption:''};}finally{URL.revokeObjectURL(url);}}
@@ -36,7 +118,7 @@ $('#photoInput').onchange=async e=>{try{for(const f of [...e.target.files].slice
 form.addEventListener('input',()=>{if(!historical){dirty=true;update();}});
 $('#addItem').onclick=()=>{addItem();dirty=true;update();};
 $('#apply').onclick=()=>{const pct=Number($('#adjust').value);if(!$('#adjust').value||!Number.isFinite(pct)||pct<-100||pct>1000){note('Enter an adjustment between -100% and 1000%.');return;}for(const p of $$('.price'))if(p.value!=='')p.value=(Math.round(cents(p.value)*(1+pct/100))/100).toFixed(2);dirty=true;update();};
-async function saveDocument(){const payload=collect();const controls=[...form.querySelectorAll('input,textarea,select,button')],previous=controls.map(el=>el.disabled);controls.forEach(el=>el.disabled=true);try{const data=await api('/api/documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await api('/api/documents/'+data.document.id);controls.forEach((el,i)=>el.disabled=previous[i]);versions=d.versions;edit(versions[0]);return data.unchanged===true;}catch(e){controls.forEach((el,i)=>el.disabled=previous[i]);throw e;}}
+async function saveDocument(){const payload=collect();const controls=[...form.querySelectorAll('input,textarea,select,button')],previous=controls.map(el=>el.disabled);controls.forEach(el=>el.disabled=true);try{const data=await api('/api/documents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await api('/api/documents/'+data.document.id);controls.forEach((el,i)=>el.disabled=previous[i]);versions=d.versions;edit(versions[0],true);return data.unchanged===true;}catch(e){controls.forEach((el,i)=>el.disabled=previous[i]);throw e;}}
 form.onsubmit=async e=>{e.preventDefault();if(historical||busy)return;busy=true;$('#save').disabled=true;update();try{const unchanged=await saveDocument();note(unchanged?'No changes to save.':current.kind==='estimate'&&!current.items?.length?'Draft saved. Add services before sharing a PDF.':'Saved successfully. PDF is ready to share.');}catch(e){note(e.message);}finally{busy=false;$('#save').disabled=historical;update();}};
 async function scheduleAppointment(kind){
  if(busy||historical||!form.reportValidity())return;
