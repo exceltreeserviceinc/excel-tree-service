@@ -15,7 +15,7 @@ if (estimateForm) {
   const status = document.querySelector("#form-status");
   const submit = estimateForm.querySelector('button[type="submit"]');
   const textLink = document.querySelector("#estimate-text");
-  const fields = ["name", "phone", "email", "address", "service", "availability", "details"];
+  const fields = ["name", "phone", "email", "address", "city", "zip", "service", "availability", "details"];
   let token = "", widget, busy = false, saved = false, test = false;
   const sync = () => { submit.disabled = busy || saved || !token; };
   const updateText = (data) => {
@@ -23,7 +23,7 @@ if (estimateForm) {
       (test ? "[TEST] " : "") + "Hi Rafael! I'd like to request a free estimate from Excel Tree Service.",
       "", "Name: " + data.name, "Phone: " + data.phone,
       "Email: " + (data.email || "Not provided"),
-      "Property address: " + data.address, "Service: " + data.service,
+      "Property address: " + data.address + ", " + data.city + ", CA " + data.zip, "Service: " + data.service,
       "Availability: " + (data.availability || "Not specified"),
       "Project details: " + (data.details || "Not provided"), "",
       "Please let me know when you may be available. Thank you!"

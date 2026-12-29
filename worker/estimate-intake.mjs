@@ -20,15 +20,18 @@ export async function estimateIntake(req,env){
  let data;try{data=await readBody(req);}catch{return response({error:'Invalid request'},400);}
  if(!data||typeof data.token!=='string'||!data.token||data.token.length>2048)return response({error:'Complete the verification and try again.'},400);
  const lead={};
- for(const [key,max] of Object.entries({name:160,phone:60,email:160,address:300,service:120,availability:300,details:2000})){
+ for(const [key,max] of Object.entries({name:160,phone:60,email:160,address:180,city:80,zip:10,service:120,availability:300,details:2000})){
   const v=data[key]??'';if(typeof v!=='string'||v.length>max)return response({error:'Please check your contact details.'},400);lead[key]=v.trim();
  }
- if(!lead.name||!lead.address||!lead.service||!/^[+\d().\s-]{7,60}$/.test(lead.phone)||lead.phone.replace(/\D/g,'').length<7||lead.phone.replace(/\D/g,'').length>15||(lead.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email)))return response({error:'Please check your contact details.'},400);
+ if(!lead.name||!lead.address||!lead.city||!/^[0-9]{5}(-[0-9]{4})?$/.test(lead.zip)||!lead.service||!/^[+\d().\s-]{7,60}$/.test(lead.phone)||lead.phone.replace(/\D/g,'').length<7||lead.phone.replace(/\D/g,'').length>15||(lead.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email)))return response({error:'Please check your contact details.'},400);
  try{
   const check=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:data.token}),signal:AbortSignal.timeout(5000)});
   const v=await check.json();
   if(!check.ok||v.success!==true||v.action!=='estimate_request'||v.hostname!==url.hostname)return response({error:'Verification failed. Please try again.'},403);
-  const result=await env.ESTIMATE_OFFICE.submit(lead);
+  const {city,zip,...officeLead}=lead;
+  // Preserve the existing Office address format for drafts, calendars, search and PDFs.
+  officeLead.address=lead.address+", "+city+", CA "+zip;
+  const result=await env.ESTIMATE_OFFICE.submit(officeLead);
   return result?.ok===true?response({ok:true}):unavailable();
  }catch{return unavailable();}
 }
