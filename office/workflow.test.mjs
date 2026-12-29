@@ -6,6 +6,10 @@ test('dashboard advances only using saved status or confirmed booking, finds lin
  assert.equal(nextAction(estimate).label,'Schedule estimate');
  assert.equal(nextAction({...estimate,visit_date:'2027-01-04'}).label,'Check estimate visit');
  assert.equal(nextAction({...estimate,visit_state:'scheduled'}).label,'Prepare estimate');
+ assert.equal(nextAction({...estimate,visit_state:'cancelled'}).label,'Reschedule estimate');
+ assert.equal(nextAction({...estimate,visit_state:'cancelled',item_count:1}).label,'Reschedule estimate');
+ assert.equal(nextAction({...estimate,visit_state:'cancelled',status:'Accepted',work_state:'scheduled',item_count:1}).label,'Prepare invoice');
+ assert.equal(nextAction({...estimate,work_state:'cancelled',status:'Accepted'}).label,'Reschedule work');
  assert.equal(nextAction({...estimate,item_count:1}).label,'Send estimate');
  assert.equal(nextAction({...estimate,item_count:1,status:'Pending'}).label,'Schedule work');
  assert.equal(nextAction({...estimate,item_count:1,status:'Accepted',schedule:'2027-01-08'}).label,'Check work schedule');

@@ -32,12 +32,14 @@ export function nextAction(r){
  if(r.invoice_id)return {label:'Open invoice',stage:'Invoice created',action:'invoice',id:r.invoice_id};
  if((r.work_state==='scheduled'||r.status==='Completed')&&!(r.item_count>0))return {label:'Prepare estimate',stage:'Services and prices needed',action:'pricing'};
  if(r.work_state==='scheduled'||r.status==='Completed')return {label:'Prepare invoice',stage:r.status==='Completed'?'Work completed':'Work scheduled',action:'prepareInvoice'};
- if(r.schedule&&(!r.work_state||r.work_state==='cancelled'))return {label:'Check work schedule',stage:'Work date saved',action:'work'};
+ if(r.work_state==='cancelled')return {label:'Reschedule work',stage:'Work appointment removed',action:'work'};
+ if(r.schedule&&!r.work_state)return {label:'Check work schedule',stage:'Work date saved',action:'work'};
  if(['Pending','Accepted'].includes(r.status)){
   return {label:'Schedule work',stage:r.status==='Accepted'?'Estimate accepted':'Estimate sent / pending',action:'work'};
  }
+ if(r.visit_state==='cancelled')return {label:'Reschedule estimate',stage:'Visit removed',action:'visit'};
  if(r.item_count>0)return {label:'Send estimate',stage:'Estimate prepared',action:'share'};
  if(r.visit_state==='scheduled')return {label:'Prepare estimate',stage:'Visit scheduled',action:'pricing'};
- if(r.visit_date&&(!r.visit_state||r.visit_state==='cancelled'))return {label:'Check estimate visit',stage:'Visit date saved',action:'visit'};
+ if(r.visit_date&&!r.visit_state)return {label:'Check estimate visit',stage:'Visit date saved',action:'visit'};
  return {label:'Schedule estimate',stage:'New / draft request',action:'visit'};
 }
