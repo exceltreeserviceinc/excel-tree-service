@@ -47,12 +47,32 @@ async function token(env,fetcher){
  if(!r.ok)throw new CalendarError('Google Calendar sign-in failed. Check the service account key.',503);
  const data=await r.json();if(!data.access_token)throw new CalendarError('Google Calendar sign-in failed.',503);return {access:data.access_token,serviceEmail:account.client_email};
 }
+const appointmentId=async(doc,kind)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(doc.id+':'+kind))),x=>x.toString(16).padStart(2,'0')).join('');
+function sharedCalendarId(env){
+ const id=String(env.GOOGLE_CALENDAR_ID||'').trim();
+ if(!/^[^\s@]+@group\.calendar\.google\.com$/.test(id))throw new CalendarError('Calendar connection is not configured.',503);
+ return id;
+}
+// Read the actual event, rather than treating a saved draft date as a booking.
+export async function readVisitCalendar(env,doc,fetcher=fetch){
+ if(doc.kind!=='estimate')throw new CalendarError('Choose an estimate.');
+ const calendarId=sharedCalendarId(env),id=await appointmentId(doc,'visit'),{access}=await token(env,fetcher);
+ const r=await fetcher('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendarId)+'/events/'+id,{headers:{Authorization:'Bearer '+access},signal:AbortSignal.timeout(10000)});
+ if(r.status===404)return {state:'not_scheduled'};
+ if(!r.ok)throw new CalendarError('Could not check the calendar appointment.',503);
+ const event=await r.json();
+ if(event.status==='cancelled')return {state:'cancelled'};
+ if(event.extendedProperties?.private?.excelDocument!==doc.id||event.extendedProperties?.private?.excelAppointment!=='visit')throw new CalendarError('Calendar appointment ownership could not be verified.',409);
+ const start=event.start?.dateTime,end=event.end?.dateTime;
+ if(!start||!end||!Number.isFinite(Date.parse(start))||!Number.isFinite(Date.parse(end))||Date.parse(end)<=Date.parse(start))throw new CalendarError('Could not read the calendar appointment time.',503);
+ return {state:'scheduled',start,end};
+}
 export async function syncCalendar(env,doc,kind,fetcher=fetch){
  if(doc.kind!=='estimate'||!['visit','work'].includes(kind))throw new CalendarError('Choose an estimate appointment or work appointment.');
  const visit=kind==='visit',duration=visit?doc.visitDuration:doc.workDuration;
  if(!Number.isInteger(duration)||duration<15||duration>720||duration%15!==0)throw new CalendarError('Choose a duration from 15 minutes to 12 hours.');
  const start=localStart(visit?doc.visitDate:doc.schedule,visit?doc.visitTime:doc.time),end=new Date(start.getTime()+duration*60000);
- const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(doc.id+':'+kind))),x=>x.toString(16).padStart(2,'0')).join('');
+ const id=await appointmentId(doc,kind);
  const calendarId=String(env.GOOGLE_CALENDAR_ID||'').trim();
  if(!/^[^\s@]+@group\.calendar\.google\.com$/.test(calendarId))throw new CalendarError('GOOGLE_CALENDAR_ID must be the complete shared calendar ID ending in @group.calendar.google.com, not a URL.',503);
  const {access,serviceEmail,oauth}=await token(env,fetcher),base='https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(calendarId)+'/events';
@@ -102,3 +122,4 @@ export async function syncCalendar(env,doc,kind,fetcher=fetch){
  if(!response.ok)await fail(response,existing.ok?'appointment update':'appointment creation');
  return {start:start.toISOString(),end:end.toISOString()};
 }
+

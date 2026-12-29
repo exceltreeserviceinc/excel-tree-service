@@ -1,5 +1,5 @@
 import {addressParts,fullServiceAddress} from './public/address.js';
-import {syncCalendar,CalendarError} from './calendar.mjs';
+import {syncCalendar,readVisitCalendar,CalendarError} from './calendar.mjs';
 import {makePDF} from './public/pdf.js';
 const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const decode=s=>JSON.parse(new TextDecoder().decode(b64(s)));
@@ -101,6 +101,11 @@ export default {async fetch(req,env){
    return new Response(req.method==='HEAD'?null:bytes,{headers:{...headers,'Content-Type':'application/pdf','Content-Disposition':disposition+'; filename="'+filename+'"','Content-Length':String(bytes.length),'X-Frame-Options':'DENY'}});
   }
   const calendarMatch=p.match(/^\/api\/documents\/([a-f0-9-]{36})\/calendar$/);
+  if(calendarMatch&&req.method==='GET'){
+   const record=await db.prepare('SELECT * FROM office_versions WHERE id=? ORDER BY revision DESC LIMIT 1').bind(calendarMatch[1]).first();
+   if(!record)return res({error:'Not found'},404);
+   try{return res(await readVisitCalendar(env,row(record)));}catch(e){return res({error:e instanceof CalendarError?e.message:'Could not check Google Calendar.'},e instanceof CalendarError?e.status:503);}
+  }
   if(calendarMatch&&req.method==='POST'){
    if(req.headers.get('Origin')!==u.origin)return res({error:'Forbidden'},403);
    let data;try{data=await body(req);}catch{return res({error:'Invalid appointment request.'},400);}
