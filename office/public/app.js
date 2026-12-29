@@ -1,3 +1,4 @@
+import {addressParts,fullServiceAddress} from './address.js';
 import {makePDF} from './pdf.js';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)],form=$('#docform');
 const nameOf={estimate:'Estimate',invoice:'Invoice',report:'Arborist report'},statuses={estimate:['Draft','Pending','Accepted','Declined','Completed'],invoice:['Draft','Unpaid','Partial','Paid'],report:['Draft','Final']};
@@ -10,7 +11,7 @@ const textCustomer=$('#share');textCustomer.textContent='Text customer';textCust
 const emailCustomer=document.createElement('button');emailCustomer.type='button';emailCustomer.id='emailCustomer';emailCustomer.textContent='Email customer';textCustomer.after(emailCustomer);
 const copyMessage=document.createElement('button');copyMessage.type='button';copyMessage.id='copyMessage';copyMessage.className='secondary';copyMessage.textContent='Copy message';$('#download').after(copyMessage);
 const copySubject=document.createElement('button');copySubject.type='button';copySubject.id='copySubject';copySubject.className='secondary';copySubject.textContent='Copy email subject';copyMessage.after(copySubject);
-let messageMode='text',busy=false;
+let messageMode='text',busy=false,showCopyOptions=false;
 // One-page estimate layout; invoices and reports retain their existing form order.
 const customerCard=form.querySelector('.card'),customerHeading=customerCard.querySelector('h2');
 const notesCard=field('notes').closest('.card');
@@ -51,8 +52,8 @@ const workFold=section('Schedule work & job completion',true);form.append(workFo
 // Estimate creation date is automatic; invoices/reports retain their date control.
 const automaticDate=document.createElement('div');automaticDate.hidden=true;customerCard.append(automaticDate);
 const priceFold=section('Price adjustment');$('#estimateFields').append(priceFold);
-const toolsFold=section('More document tools');actionRow.append(toolsFold);
-const toolsGrid=document.createElement('div');toolsGrid.className='actions';toolsFold.append(toolsGrid);
+// Keep less-used export/duplication controls off the estimate screen only.
+const hiddenTools=document.createElement('div');hiddenTools.hidden=true;actionRow.append(hiddenTools);
 const notesFold=section('Customer request & internal notes');notesCard.append(notesFold);
 const moves=[];
 function relocate(el,dest,before=null){
@@ -67,7 +68,7 @@ relocate(field('completed').closest('label'),workFold);
 relocate(field('actual').closest('label'),workFold);
 relocate($('#adjust').closest('label'),priceFold);
 relocate(field('notes').closest('label'),notesFold);
-for(const el of [$('#download'),copyMessage,copySubject,$('#export'),$('#duplicate')])relocate(el,toolsGrid);
+for(const el of [$('#export'),$('#duplicate')])relocate(el,hiddenTools);
 const notesMarker=document.createComment('original notes position');notesCard.before(notesMarker);
 function layoutFor(d,preserve=false){
  const estimate=d.kind==='estimate';
@@ -84,7 +85,7 @@ function layoutFor(d,preserve=false){
  if(!preserve){
   visitFold.open=Boolean(d.visitDate&&!d.items?.length);
   notesFold.open=Boolean(d.notes);
-  for(const fold of [workFold,priceFold,toolsFold])fold.open=false;
+  for(const fold of [workFold,priceFold])fold.open=false;
  }
  $('#visitDateLabel').textContent=estimate?'Estimate visit date':'Site visit / inspection';
  $('#visitNotice').textContent=estimate?'Choose a visit date, start time and duration.':'Choose the estimate visit date above and a start time.';
@@ -104,9 +105,9 @@ function field(k){return form.elements.namedItem(k)}
 function set(k,v){if(field(k))field(k).value=v??'';}
 function val(k){return field(k)?.value??'';}
 function addItem(item={description:'',cents:null}){const box=make('div','','item'),left=make('label','Service description'),right=make('label','Price ($)'),area=make('textarea'),price=make('input'),del=make('button','×');area.rows=2;area.required=current?.kind!=='estimate';area.value=item.description;area.className='desc';price.type='number';price.step='.01';price.min='0';price.required=current?.kind!=='estimate';price.inputMode='decimal';price.value=item.cents===null?'':(item.cents/100).toFixed(2);price.className='price';del.type='button';del.setAttribute('aria-label','Remove service');del.onclick=()=>{box.remove();dirty=true;update();};left.append(area);right.append(price);box.append(left,right,del);$('#items').append(box);}
-function update(){let sum=$$('.price').reduce((a,p)=>a+(cents(p.value)||0),0);$('#total').textContent=cash(sum);$('#balance').textContent=cash(sum-(cents(val('paid'))||0));const blocked=busy||dirty||!current?.id||(current.kind==='estimate'&&!current.items?.length);preview.disabled=$('#download').disabled=blocked;textCustomer.disabled=emailCustomer.disabled=copyMessage.disabled=copySubject.disabled=blocked;$('#convert').hidden=current?.kind!=='estimate'||!current.id||!current.items?.length;$('#convert').disabled=blocked||historical;$('#scheduleVisit').disabled=$('#scheduleWork').disabled=busy||historical;$('#save').disabled=busy||historical;$('#back').disabled=busy;}
-function edit(d,preserveView=false){const scroll=window.scrollY;messageMode='text';current=structuredClone(d);historical=Boolean(d.id&&versions[0]?.revision!==d.revision);$('#home').hidden=true;$('#editor').hidden=false;form.reset();prepareTimeMenus(d);$('#heading').textContent=nameOf[d.kind];$('#revision').textContent=d.number?d.number+' · Revision '+d.revision+(historical?' (previous version)':''):'New document';
- field('status').replaceChildren(...statuses[d.kind].map(s=>{const o=make('option',s);o.value=s;return o;}));for(const k of ['name','address','phone','email','date','visitDate','visitTime','visitDuration','completed','schedule','time','workDuration','permission','utility','notes','status','related','paymentDate','project','species','treeId','dbh','height','canopy','health','recommendations','conclusion'])set(k,d[k]);set('date',d.date||today());set('visitDuration',d.visitDuration||30);set('workDuration',d.workDuration||120);set('status',d.status||'Draft');set('actual',d.actual==null?'':d.actual/100);set('paid',d.paid==null?'':d.paid/100);field('haulBrush').checked=d.kind==='estimate'&&d.haulBrush===true;
+function update(){let sum=$$('.price').reduce((a,p)=>a+(cents(p.value)||0),0);$('#total').textContent=cash(sum);$('#balance').textContent=cash(sum-(cents(val('paid'))||0));const blocked=busy||dirty||!current?.id||(current.kind==='estimate'&&!current.items?.length);preview.disabled=$('#download').disabled=blocked;textCustomer.disabled=emailCustomer.disabled=copyMessage.disabled=copySubject.disabled=blocked;copyMessage.hidden=current?.kind==='estimate'&&!showCopyOptions;copySubject.hidden=current?.kind==='estimate'&&(!showCopyOptions||messageMode!=='email');$('#convert').hidden=current?.kind!=='estimate'||!current.id||!current.items?.length;$('#convert').disabled=blocked||historical;$('#scheduleVisit').disabled=$('#scheduleWork').disabled=busy||historical;$('#save').disabled=busy||historical;$('#back').disabled=busy;}
+function edit(d,preserveView=false){const scroll=window.scrollY;messageMode='text';showCopyOptions=false;current=structuredClone(d);historical=Boolean(d.id&&versions[0]?.revision!==d.revision);$('#home').hidden=true;$('#editor').hidden=false;form.reset();prepareTimeMenus(d);$('#heading').textContent=nameOf[d.kind];$('#revision').textContent=d.number?d.number+' · Revision '+d.revision+(historical?' (previous version)':''):'New document';
+ field('status').replaceChildren(...statuses[d.kind].map(s=>{const o=make('option',s);o.value=s;return o;}));for(const k of ['name','address','phone','email','date','visitDate','visitTime','visitDuration','completed','schedule','time','workDuration','permission','utility','notes','status','related','paymentDate','project','species','treeId','dbh','height','canopy','health','recommendations','conclusion'])set(k,d[k]);const location=addressParts(d);set('address',location.streetAddress);set('city',location.city);set('zip',location.zip);field('city').required=d.kind==='estimate'&&(!d.id||Boolean(location.city));set('date',d.date||today());set('visitDuration',d.visitDuration||30);set('workDuration',d.workDuration||120);set('status',d.status||'Draft');set('actual',d.actual==null?'':d.actual/100);set('paid',d.paid==null?'':d.paid/100);field('haulBrush').checked=d.kind==='estimate'&&d.haulBrush===true;
  $('#visitDateLabel').textContent=d.kind==='estimate'?'Estimate visit':'Site visit / inspection';$('#calendarFields').hidden=d.kind!=='estimate';$('#visitNotice').textContent='Choose the estimate visit date above and a start time.';$('#workNotice').textContent='Choose the work date, start time and duration.';$('#pricing').hidden=d.kind==='report';$('#reportFields').hidden=d.kind!=='report';$('#estimateFields').hidden=d.kind!=='estimate';$('#invoiceFields').hidden=d.kind!=='invoice';$('#convert').hidden=d.kind!=='estimate'||!d.id;$('#duplicate').hidden=!d.id;$('#export').hidden=!d.id;
  $('#items').replaceChildren();if(d.kind!=='report')for(const i of d.items?.length?d.items:[{description:'',cents:null}])addItem(i);
  photos=structuredClone(d.photos||[]);renderPhotos();
@@ -114,7 +115,7 @@ function edit(d,preserveView=false){const scroll=window.scrollY;messageMode='tex
  layoutFor(d,preserveView);
  for(const el of form.querySelectorAll('input,textarea,select'))el.disabled=historical||Boolean(el.closest('[hidden]'));for(const el of ['addItem','apply','photoInput','save'])$('#'+el).disabled=historical;for(const b of $$('.item button,.photo button'))b.disabled=historical;
  dirty=false;note('');update();window.scrollTo(0,preserveView?scroll:0);}
-function collect(){const d={kind:current.kind,id:current.id,revision:current.revision};for(const k of ['name','address','phone','email','date','visitDate','visitTime','visitDuration','completed','schedule','time','workDuration','permission','utility','notes','status','related','paymentDate','project','species','treeId','dbh','height','canopy','health','recommendations','conclusion'])d[k]=val(k);if(d.kind==='estimate')d.date=current.id&&current.date?current.date:estimateToday();d.actual=cents(val('actual'));if(d.kind==='estimate')d.haulBrush=field('haulBrush').checked;if(d.kind==='report')d.photos=photos;else{d.items=$$('.item').map(x=>({description:x.querySelector('.desc').value,cents:cents(x.querySelector('.price').value)}));if(d.kind==='estimate'&&d.status==='Draft')d.items=d.items.filter(i=>i.description.trim()||i.cents!==null);d.paid=cents(val('paid'))||0;}return d;}
+function collect(){const d={kind:current.kind,id:current.id,revision:current.revision};for(const k of ['name','address','phone','email','date','visitDate','visitTime','visitDuration','completed','schedule','time','workDuration','permission','utility','notes','status','related','paymentDate','project','species','treeId','dbh','height','canopy','health','recommendations','conclusion'])d[k]=val(k);d.streetAddress=val('address').trim();d.city=val('city').trim();d.zip=val('zip').trim();d.address=fullServiceAddress(d);if(d.kind==='estimate')d.date=current.id&&current.date?current.date:estimateToday();d.actual=cents(val('actual'));if(d.kind==='estimate')d.haulBrush=field('haulBrush').checked;if(d.kind==='report')d.photos=photos;else{d.items=$$('.item').map(x=>({description:x.querySelector('.desc').value,cents:cents(x.querySelector('.price').value)}));if(d.kind==='estimate'&&d.status==='Draft')d.items=d.items.filter(i=>i.description.trim()||i.cents!==null);d.paid=cents(val('paid'))||0;}return d;}
 function renderPhotos(){const root=$('#photos');root.replaceChildren();photos.forEach((p,i)=>{const box=make('div','','photo'),img=make('img');img.src=p.data;img.alt='Site photo '+(i+1);const l=make('label','Caption'),input=make('input');input.value=p.caption||'';input.oninput=()=>{p.caption=input.value;dirty=true;update();};l.append(input);const b=make('button','Remove photo','secondary');b.type='button';b.onclick=()=>{photos.splice(i,1);dirty=true;renderPhotos();update();};box.append(img,l,b);root.append(box);});}
 async function compress(file){const image=new Image(),url=URL.createObjectURL(file);try{image.src=url;await image.decode();const scale=Math.min(1,1200/Math.max(image.naturalWidth,image.naturalHeight));let c=document.createElement('canvas');c.width=Math.max(1,Math.round(image.naturalWidth*scale));c.height=Math.max(1,Math.round(image.naturalHeight*scale));let ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(image,0,0,c.width,c.height);let data;for(let quality=.8;quality>=.2;quality-=.1){data=c.toDataURL('image/jpeg',quality);if(data.length<=240000)break;}if(!data||data.length>240000)throw Error('Photo too complex; select a smaller one.');return {data,width:c.width,height:c.height,caption:''};}finally{URL.revokeObjectURL(url);}}
 $('#photoInput').onchange=async e=>{try{for(const f of [...e.target.files].slice(0,4-photos.length)){photos.push(await compress(f));dirty=true;renderPhotos();update();}note('');}catch(e){note(e.message);}e.target.value='';};
@@ -155,7 +156,7 @@ function customerMessage(doc,mode='text'){
  return {subject,body};
 }
 async function sendCustomer(mode){
- messageMode=mode;
+ messageMode=mode;showCopyOptions=true;update();
  try{
   const f=file(),m=customerMessage(current,mode),app=mode==='email'?'Mail':'Messages';
   const recipient=mode==='email'?current.email:current.phone;

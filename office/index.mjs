@@ -1,3 +1,4 @@
+import {addressParts,fullServiceAddress} from './public/address.js';
 import {syncCalendar,CalendarError} from './calendar.mjs';
 import {makePDF} from './public/pdf.js';
 const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
@@ -28,9 +29,10 @@ const date=v=>v===''||(/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v
 const money=v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000000;
 export function validate(input){
  if(!input||!['estimate','invoice','report'].includes(input.kind))throw Error('Choose document type.');
- const kind=input.kind, name=clean(input.name,160),address=clean(input.address,300);
- if(!name||!address)throw Error('Customer and service address are required.');
- const doc={kind,name,address,phone:clean(input.phone,60),email:clean(input.email,160),date:date(clean(input.date,10)),visitDate:date(clean(input.visitDate,10)),completed:date(clean(input.completed,10)),schedule:date(clean(input.schedule,10)),time:clean(input.time,20),permission:clean(input.permission,100),utility:clean(input.utility,100),notes:clean(input.notes,4000),status:clean(input.status,30),related:clean(input.related,70),actual:null};
+ const kind=input.kind, name=clean(input.name,160),parts=addressParts(input),address=fullServiceAddress(parts);
+ if(parts.streetAddress.length>300||parts.city.length>80||address.length>300||(parts.zip&&!/^[0-9]{5}(-[0-9]{4})?$/.test(parts.zip))||(parts.zip&&!parts.city))throw Error('Enter a valid service address, city and ZIP code.');
+ if(!name||!parts.streetAddress||!address)throw Error('Customer and service address are required.');
+ const doc={kind,name,address,...parts,phone:clean(input.phone,60),email:clean(input.email,160),date:date(clean(input.date,10)),visitDate:date(clean(input.visitDate,10)),completed:date(clean(input.completed,10)),schedule:date(clean(input.schedule,10)),time:clean(input.time,20),permission:clean(input.permission,100),utility:clean(input.utility,100),notes:clean(input.notes,4000),status:clean(input.status,30),related:clean(input.related,70),actual:null};
  if(!doc.date)throw Error('Document date required.');
  if(!['Draft','Pending','Accepted','Declined','Completed','Unpaid','Partial','Paid','Final'].includes(doc.status))throw Error('Invalid status.');
  if(input.actual!==null&&input.actual!==undefined){if(!money(input.actual))throw Error('Invalid actual charge.');doc.actual=input.actual;}
