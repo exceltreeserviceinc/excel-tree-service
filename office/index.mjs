@@ -1,4 +1,5 @@
-import {syncCalendar,CalendarError} from './calendar.mjs';
+import {addressParts,fullServiceAddress} from './public/address.js';
+import {syncCalendar,readVisitCalendar,CalendarError} from './calendar.mjs';
 import {makePDF} from './public/pdf.js';
 const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const decode=s=>JSON.parse(new TextDecoder().decode(b64(s)));
@@ -28,9 +29,10 @@ const date=v=>v===''||(/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v
 const money=v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000000;
 export function validate(input){
  if(!input||!['estimate','invoice','report'].includes(input.kind))throw Error('Choose document type.');
- const kind=input.kind, name=clean(input.name,160),address=clean(input.address,300);
- if(!name||!address)throw Error('Customer and service address are required.');
- const doc={kind,name,address,phone:clean(input.phone,60),email:clean(input.email,160),date:date(clean(input.date,10)),visitDate:date(clean(input.visitDate,10)),completed:date(clean(input.completed,10)),schedule:date(clean(input.schedule,10)),time:clean(input.time,20),permission:clean(input.permission,100),utility:clean(input.utility,100),notes:clean(input.notes,4000),status:clean(input.status,30),related:clean(input.related,70),actual:null};
+ const kind=input.kind, name=clean(input.name,160),parts=addressParts(input),address=fullServiceAddress(parts);
+ if(parts.streetAddress.length>300||parts.city.length>80||address.length>300||(parts.zip&&!/^[0-9]{5}(-[0-9]{4})?$/.test(parts.zip))||(parts.zip&&!parts.city))throw Error('Enter a valid service address, city and ZIP code.');
+ if(!name||!parts.streetAddress||!address)throw Error('Customer and service address are required.');
+ const doc={kind,name,address,...parts,phone:clean(input.phone,60),email:clean(input.email,160),date:date(clean(input.date,10)),visitDate:date(clean(input.visitDate,10)),completed:date(clean(input.completed,10)),schedule:date(clean(input.schedule,10)),time:clean(input.time,20),permission:clean(input.permission,100),utility:clean(input.utility,100),notes:clean(input.notes,4000),status:clean(input.status,30),related:clean(input.related,70),actual:null};
  if(!doc.date)throw Error('Document date required.');
  if(!['Draft','Pending','Accepted','Declined','Completed','Unpaid','Partial','Paid','Final'].includes(doc.status))throw Error('Invalid status.');
  if(input.actual!==null&&input.actual!==undefined){if(!money(input.actual))throw Error('Invalid actual charge.');doc.actual=input.actual;}
@@ -60,6 +62,19 @@ export function validate(input){
 export function sameDocument(previousPayload,doc){
  try{return JSON.stringify(validate(JSON.parse(previousPayload)))===JSON.stringify(doc);}catch{return false;}
 }
+// Estimate dates are server-owned: a real new revision gets the current California date.
+export function prepareDocumentForSave(doc,previousPayload=null,now=new Date()){
+ if(previousPayload){
+  if(doc.kind==='estimate')doc.date=JSON.parse(previousPayload).date;
+  if(sameDocument(previousPayload,doc))return true;
+ }
+ if(doc.kind==='estimate'){
+  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+  const get=type=>parts.find(p=>p.type===type).value;
+  doc.date=get('year')+'-'+get('month')+'-'+get('day');
+ }
+ return false;
+}
 async function body(req){
  if(!req.headers.get('Content-Type')?.startsWith('application/json'))throw Error('Invalid request type.');
  const reader=req.body?.getReader();if(!reader)throw Error('Missing request.');
@@ -86,6 +101,11 @@ export default {async fetch(req,env){
    return new Response(req.method==='HEAD'?null:bytes,{headers:{...headers,'Content-Type':'application/pdf','Content-Disposition':disposition+'; filename="'+filename+'"','Content-Length':String(bytes.length),'X-Frame-Options':'DENY'}});
   }
   const calendarMatch=p.match(/^\/api\/documents\/([a-f0-9-]{36})\/calendar$/);
+  if(calendarMatch&&req.method==='GET'){
+   const record=await db.prepare('SELECT * FROM office_versions WHERE id=? ORDER BY revision DESC LIMIT 1').bind(calendarMatch[1]).first();
+   if(!record)return res({error:'Not found'},404);
+   try{return res(await readVisitCalendar(env,row(record)));}catch(e){return res({error:e instanceof CalendarError?e.message:'Could not check Google Calendar.'},e instanceof CalendarError?e.status:503);}
+  }
   if(calendarMatch&&req.method==='POST'){
    if(req.headers.get('Origin')!==u.origin)return res({error:'Forbidden'},403);
    let data;try{data=await body(req);}catch{return res({error:'Invalid appointment request.'},400);}
@@ -106,9 +126,9 @@ export default {async fetch(req,env){
     if(!/^[a-f0-9-]{36}$/.test(data.id))return res({error:'Invalid record'},400);
     const prev=await db.prepare('SELECT * FROM office_versions WHERE id=? ORDER BY revision DESC LIMIT 1').bind(data.id).first();
     if(!prev)return res({error:'Not found'},404);if(prev.revision!==data.revision||prev.kind!==doc.kind)return res({error:'Record changed. Reopen its latest revision.'},409);
-    if(sameDocument(prev.payload,doc))return res({document:row(prev),unchanged:true});
+    if(prepareDocumentForSave(doc,prev.payload))return res({document:row(prev),unchanged:true});
     id=data.id;number=prev.number;revision=prev.revision+1;
-   }else{id=crypto.randomUUID();number=({estimate:'EST',invoice:'INV',report:'ARB'})[doc.kind]+'-'+doc.date.slice(0,4)+'-'+id.slice(0,8).toUpperCase();revision=1;}
+   }else{prepareDocumentForSave(doc);id=crypto.randomUUID();number=({estimate:'EST',invoice:'INV',report:'ARB'})[doc.kind]+'-'+doc.date.slice(0,4)+'-'+id.slice(0,8).toUpperCase();revision=1;}
    try{await db.prepare('INSERT INTO office_versions (id,revision,kind,number,name,address,visit_date,payload) VALUES (?,?,?,?,?,?,?,?)').bind(id,revision,doc.kind,number,doc.name,doc.address,doc.visitDate,JSON.stringify(doc)).run();}catch(e){if(/UNIQUE|constraint/i.test(String(e)))return res({error:'Record changed. Reopen its latest revision.'},409);throw e;}
    return res({document:{...doc,id,number,revision}},201);
   }

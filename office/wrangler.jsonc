@@ -1,7 +1,7 @@
 {
   "name": "excel-office",
   "compatibility_date": "2026-12-27",
-  "main": "index.mjs",
+  "main": "worker-entry.mjs",
   "workers_dev": false,
   "preview_urls": false,
   "assets": {
@@ -16,5 +16,8 @@
       "database_name": "excel-office",
       "database_id": "057e723f-b10c-4eb4-abe0-f9689e784b99"
     }
-  ]
+  ],
+  "vars": {
+    "ESTIMATE_INTAKE_ENABLED": "yes"
+  }
 }
