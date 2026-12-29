@@ -1,0 +1,26 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import office,{sameDocument} from './index.mjs';
+import {saveWebsiteEstimate} from './estimate-intake.mjs';
+test('website lead creates a private draft, no price or calendar confirmation, no duplicate',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ sql.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
+ const db={prepare:q=>({bind:(...args)=>({run:async()=>sql.prepare(q).run(...args)})})};
+ const lead={name:'Test Customer',phone:'9255550100',email:'test@example.com',address:'100 Sample Street, Test City',service:'Tree trimming or pruning',availability:'Tuesday mornings',details:'Please inspect two trees.'};
+ const now=new Date('2026-12-29T02:00:00Z');
+ assert.deepEqual(await saveWebsiteEstimate(db,lead,now),{ok:true});
+ assert.deepEqual(await saveWebsiteEstimate(db,lead,now),{ok:true});
+ let rows=sql.prepare('SELECT * FROM office_versions').all();
+ assert.equal(rows.length,1);
+ const doc=JSON.parse(rows[0].payload);
+ assert.equal(doc.date,'2026-12-28');assert.equal(rows[0].revision,1);assert.equal(doc.status,'Draft');assert.equal(doc.name,lead.name);assert.equal(doc.phone,lead.phone);assert.equal(doc.email,lead.email);assert.equal(doc.address,lead.address);
+ assert.deepEqual(doc.items,[]);assert.equal(doc.visitDate,'');assert.equal(doc.visitTime,'');assert.equal(doc.schedule,'');
+ assert.match(doc.notes,/Tree trimming or pruning/);assert.match(doc.notes,/Tuesday mornings/);assert.match(doc.notes,/inspect two trees/);assert.equal(sameDocument(rows[0].payload,doc),true);
+ await assert.rejects(()=>saveWebsiteEstimate(db,{...lead,phone:'abc'},now));
+ await saveWebsiteEstimate(db,{...lead,details:'A different request'},now);
+ assert.equal(sql.prepare('SELECT count(*) as n FROM office_versions').get().n,2);
+ const r=await office.fetch(new Request('https://office-test.example/api/estimates/request',{method:'POST'}),{});
+ assert.equal(r.status,401);
+});
