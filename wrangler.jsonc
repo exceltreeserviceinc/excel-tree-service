@@ -8,12 +8,15 @@
     "run_worker_first": [
       "/api/chips",
       "/api/chips/*",
-      "/chip-admin*"
+      "/chip-admin*",
+      "/api/estimates",
+      "/api/estimates/*"
     ]
   },
   "previews": {
     "vars": {
-      "CHIPS_ENABLED": "no"
+      "CHIPS_ENABLED": "no",
+      "ESTIMATE_INTAKE_ENABLED": "no"
     }
   },
   "d1_databases": [
@@ -26,6 +29,15 @@
   "keep_vars": true,
   "vars": {
     "ACCESS_TEAM_DOMAIN": "https://withered-star-d21a.cloudflareaccess.com",
-    "ACCESS_AUD": "b7f7ea7a6a77a71399b94e58a39fc8a657521a3f91837f03961fb232b790d563"
-  }
+    "ACCESS_AUD": "b7f7ea7a6a77a71399b94e58a39fc8a657521a3f91837f03961fb232b790d563",
+    "ESTIMATE_INTAKE_ENABLED": "yes",
+    "ESTIMATE_TEST_MODE": "no"
+  },
+  "services": [
+    {
+      "binding": "ESTIMATE_OFFICE",
+      "service": "excel-office",
+      "entrypoint": "EstimateIntake"
+    }
+  ]
 }
