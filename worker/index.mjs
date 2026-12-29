@@ -1,3 +1,4 @@
+import {estimateIntake} from './estimate-intake.mjs';
 const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex'}});
 const ok=()=>reply({ok:true});
 const unavailable=()=>reply({error:'unavailable'},503);
@@ -89,7 +90,9 @@ async function admin(req,env,path){
 }
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
+ if(env.ESTIMATE_TEST_MODE==='yes'&&(/^\/api\/chips(?:\/|$)/.test(path)||path.startsWith('/chip-admin')))return reply({error:'not found'},404);
  try{
+  if(path==='/api/estimates'||path.startsWith('/api/estimates/'))return await estimateIntake(req,env);
   if(path.startsWith('/chip-admin')){
    if(!await authorize(req,env))return new Response('Private dashboard. Sign in through the configured Cloudflare Access application.',{status:401,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex'}});
    const asset=await env.ASSETS.fetch(req);const response=new Response(asset.body,asset);response.headers.set('Cache-Control','no-store');response.headers.set('X-Robots-Tag','noindex');response.headers.set('Referrer-Policy','strict-origin-when-cross-origin');response.headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://tile.openstreetmap.org; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");return response;
@@ -104,6 +107,8 @@ export default {async fetch(req,env){
    await insert(env.CHIPS_DB,item); return ok();
   }
   if(path.startsWith('/api/chips'))return reply({error:'not found'},404);
-  return env.ASSETS.fetch(req);
+  const asset=await env.ASSETS.fetch(req);
+  if(env.ESTIMATE_TEST_MODE!=='yes')return asset;
+  const h=new Headers(asset.headers);h.set('X-Robots-Tag','noindex, nofollow');h.set('Cache-Control','no-store');return new Response(asset.body,{status:asset.status,headers:h});
  }catch{return reply({error:'unavailable'},503);}
 }};

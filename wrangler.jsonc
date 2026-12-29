@@ -1,31 +1,11 @@
 {
-  "name": "excel-tree-service",
+  "name": "excel-estimate-test",
   "compatibility_date": "2026-12-22",
   "main": "worker/index.mjs",
-  "assets": {
-    "directory": "./excel-tree-service",
-    "binding": "ASSETS",
-    "run_worker_first": [
-      "/api/chips",
-      "/api/chips/*",
-      "/chip-admin*"
-    ]
-  },
-  "previews": {
-    "vars": {
-      "CHIPS_ENABLED": "no"
-    }
-  },
-  "d1_databases": [
-    {
-      "binding": "CHIPS_DB",
-      "database_name": "excel-chip-drops",
-      "database_id": "8371d45c-7e25-47a6-8c2f-785e70b2ff82"
-    }
-  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {"directory":"./excel-tree-service","binding":"ASSETS","run_worker_first":true},
   "keep_vars": true,
-  "vars": {
-    "ACCESS_TEAM_DOMAIN": "https://withered-star-d21a.cloudflareaccess.com",
-    "ACCESS_AUD": "b7f7ea7a6a77a71399b94e58a39fc8a657521a3f91837f03961fb232b790d563"
-  }
+  "vars": {"ESTIMATE_TEST_MODE":"yes","ESTIMATE_INTAKE_ENABLED":"yes","CHIPS_ENABLED":"no"},
+  "services": [{"binding":"ESTIMATE_OFFICE","service":"excel-office-test","entrypoint":"EstimateIntake"}]
 }

@@ -12,27 +12,85 @@ if (year) year.textContent = new Date().getFullYear();
 
 const estimateForm = document.querySelector("#estimate-form");
 if (estimateForm) {
-  estimateForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (!estimateForm.reportValidity()) return;
-    const data = new FormData(estimateForm);
+  const status = document.querySelector("#form-status");
+  const submit = estimateForm.querySelector('button[type="submit"]');
+  const textLink = document.querySelector("#estimate-text");
+  const fields = ["name", "phone", "email", "address", "service", "availability", "details"];
+  let token = "", widget, busy = false, saved = false, test = false;
+  const sync = () => { submit.disabled = busy || saved || !token; };
+  const updateText = (data) => {
     const message = [
-      "Hi Rafael! I'd like to request a free estimate from Excel Tree Service.",
-      "",
-      `Name: ${data.get("name")}`,
-      `Phone: ${data.get("phone")}`,
-      `Property address: ${data.get("address")}`,
-      `Service: ${data.get("service")}`,
-      `Availability: ${data.get("availability") || "Not specified"}`,
-      `Project details: ${data.get("details") || "Not provided"}`,
-      "",
+      (test ? "[TEST] " : "") + "Hi Rafael! I'd like to request a free estimate from Excel Tree Service.",
+      "", "Name: " + data.name, "Phone: " + data.phone,
+      "Email: " + (data.email || "Not provided"),
+      "Property address: " + data.address, "Service: " + data.service,
+      "Availability: " + (data.availability || "Not specified"),
+      "Project details: " + (data.details || "Not provided"), "",
       "Please let me know when you may be available. Thank you!"
     ].join("\n");
-    const smsUrl = `sms:+19257662265?&body=${encodeURIComponent(message)}`;
-    const status = document.querySelector("#form-status");
-    status.textContent = "Opening your messaging app. Please review the message and tap Send to contact Rafael.";
-    window.location.href = smsUrl;
+    textLink.href = "sms:+19257662265?&body=" + encodeURIComponent(message);
+  };
+  function resetVerification() {
+    token = "";
+    if (widget !== undefined && window.turnstile) window.turnstile.reset(widget);
+    sync();
+  }
+  async function init() {
+    try {
+      status.textContent = "Loading verification…";
+      const r = await fetch("/api/estimates/config", {cache:"no-store"});
+      const config = await r.json();
+      if (!r.ok || !config.siteKey) throw Error();
+      test = config.test === true;
+      const banner = document.querySelector("#estimate-test-banner");
+      if (banner && !test) banner.hidden = true;
+      const script = document.createElement("script");
+      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.async = true;
+      script.onload = () => {
+        widget = window.turnstile.render("#estimate-verification", {
+          sitekey: config.siteKey, action: "estimate_request",
+          callback: value => { token = value; if (!busy && !saved) status.textContent = ""; sync(); },
+          "expired-callback": () => { token = ""; sync(); },
+          "error-callback": () => { token = ""; status.textContent = "Verification unavailable. Please refresh or call Rafael."; sync(); }
+        });
+      };
+      script.onerror = () => { status.textContent = "Verification unavailable. Please refresh or call Rafael."; };
+      document.head.append(script);
+    } catch {
+      status.textContent = "Online requests are temporarily unavailable. Please call or text Rafael at (925) 766-2265.";
+    }
+  }
+  estimateForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (busy || saved || !token || !estimateForm.reportValidity()) return;
+    const formData = new FormData(estimateForm);
+    const data = Object.fromEntries(fields.map(key => [key, String(formData.get(key) || "").trim()]));
+    updateText(data);
+    busy = true; sync();
+    status.textContent = "Submitting your request…";
+    try {
+      const r = await fetch("/api/estimates/request", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({...data, token})
+      });
+      const result = await r.json();
+      if (!r.ok || result.ok !== true) throw Error(result.error || "Unable to submit.");
+      saved = true;
+      for (const element of estimateForm.querySelectorAll("input,select,textarea")) element.disabled = true;
+      textLink.textContent = test ? "Text Rafael (test message)" : "Text Rafael and add photos";
+      textLink.hidden = false;
+      textLink.style.display = "inline-flex";
+      status.textContent = "Request received! A draft estimate has been created. Tap the text button to notify Rafael directly.";
+      submit.textContent = "Request submitted";
+    } catch (e) {
+      textLink.hidden = true;
+      textLink.style.display = "none";
+      status.textContent = (e.message || "Unable to submit.") + " Please try again or call Rafael. Your request is not confirmed.";
+      resetVerification();
+    } finally { busy = false; sync(); }
   });
+  init();
 }
 // Keep the new program visible on pages that have not been replaced.
 if (nav && !nav.querySelector('a[href="free-wood-chips.html"]')) {
@@ -49,4 +107,5 @@ if (footerExplore && !footerExplore.querySelector('a[href="free-wood-chips.html"
   link.textContent = "Free wood chips";
   footerExplore.append(link);
 }
+
 

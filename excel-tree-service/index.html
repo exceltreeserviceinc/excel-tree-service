@@ -55,16 +55,21 @@
     <section class="feature-band"><div class="container feature-grid"><div><p class="eyebrow">WHY EXCEL TREE SERVICE</p><h2>Good work starts with a clear plan.</h2><p>Every property and tree is different. We believe in understanding the job, communicating clearly and helping customers know what to expect.</p><a class="text-link" href="about.html">Get to know us →</a></div><div class="feature-list"><div><b>01</b><span><strong>Responsive communication</strong><small>Talk directly with Rafael about your project.</small></span></div><div><b>02</b><span><strong>Project-focused service</strong><small>Discuss the work and conditions at your property.</small></span></div><div><b>03</b><span><strong>Estimate before work begins</strong><small>Start with a conversation about your needs.</small></span></div></div></div></section>
 
     <section class="section container estimate-section" id="estimate">
-      <div class="estimate-intro"><p class="eyebrow">LET'S TALK ABOUT YOUR PROJECT</p><h2>Request your free estimate.</h2><p>Share a few details below. Your phone's messaging app will open with a text to Rafael, ready for you to review and send.</p><div class="direct-contact"><span>Prefer to call?</span><a href="tel:+19257662265">(925) 766-2265</a><a href="mailto:exceltreeserviceinc@gmail.com">exceltreeserviceinc@gmail.com</a></div></div>
-      <form class="estimate-form" id="estimate-form">
-        <div class="form-row"><label for="name">Full name *</label><input id="name" name="name" autocomplete="name" required placeholder="Your name"></div>
-        <div class="form-row"><label for="phone">Your phone number *</label><input id="phone" name="phone" type="tel" autocomplete="tel" required placeholder="Best number to reach you"></div>
-        <div class="form-row"><label for="address">Property address *</label><input id="address" name="address" autocomplete="street-address" required placeholder="Street address, city and ZIP"></div>
+      <div class="estimate-intro"><p class="eyebrow">LET'S TALK ABOUT YOUR PROJECT</p><h2>Request your free estimate.</h2><p>Share a few details below to send your request directly to our office. You can also text Rafael and send photos after submitting.</p><div class="direct-contact"><span>Prefer to call?</span><a href="tel:+19257662265">(925) 766-2265</a><a href="mailto:exceltreeserviceinc@gmail.com">exceltreeserviceinc@gmail.com</a></div></div>
+      <form class="estimate-form" id="estimate-form" method="post" action="/api/estimates/request">
+        <p class="form-note" id="estimate-test-banner">Test website — please use sample information only.</p>
+        <div class="form-row"><label for="name">Full name *</label><input id="name" name="name" maxlength="160" autocomplete="name" required placeholder="Your name"></div>
+        <div class="form-row"><label for="phone">Your phone number *</label><input id="phone" name="phone" maxlength="60" type="tel" autocomplete="tel" required placeholder="Best number to reach you"></div>
+        <div class="form-row"><label for="email">Email address (optional)</label><input id="email" name="email" type="email" maxlength="160" autocomplete="email" placeholder="you@example.com"></div>
+        <div class="form-row"><label for="address">Property address *</label><input id="address" name="address" maxlength="300" autocomplete="street-address" required placeholder="Street address, city and ZIP"></div>
         <div class="form-row"><label for="service">What service do you need?</label><select id="service" name="service"><option value="Not sure / need advice">Not sure / need advice</option><option>Tree removal</option><option>Tree trimming or pruning</option><option>Stump grinding</option><option>Tree planting</option><option>Tree cabling and bracing</option><option>Arborist report</option><option>Emergency tree service</option><option>Other</option></select></div>
-        <div class="form-row"><label for="availability">Preferred days and times</label><input id="availability" name="availability" placeholder="Example: Weekdays after 3 PM"></div>
-        <div class="form-row"><label for="details">Project details (optional)</label><textarea id="details" name="details" rows="3" placeholder="Tell us about the tree or work needed"></textarea></div>
-        <button class="button button-full" type="submit">Prepare Text to Rafael →</button>
-        <p class="form-note">This opens your messaging app; you will review and send the message yourself. You can add photos once the text conversation opens.</p>
+        <div class="form-row"><label for="availability">Preferred days and times</label><input id="availability" name="availability" maxlength="300" placeholder="Example: Weekdays after 3 PM"></div>
+        <div class="form-row"><label for="details">Project details (optional)</label><textarea id="details" name="details" maxlength="2000" rows="3" placeholder="Tell us about the tree or work needed"></textarea></div>
+        <div id="estimate-verification"></div>
+        <button class="button button-full" type="submit" disabled>Submit estimate request →</button>
+        <p class="form-note">We use these details to respond to your request and prepare your estimate. After submitting, you can text Rafael and attach photos.</p>
+        <a class="button button-full" id="estimate-text" style="display:none" hidden>Text Rafael</a>
+        <noscript><p>Please enable JavaScript to submit online, or call (925) 766-2265.</p></noscript>
         <p class="form-status" id="form-status" role="status" aria-live="polite"></p>
       </form>
     </section>
