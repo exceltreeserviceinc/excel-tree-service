@@ -271,7 +271,7 @@ async function open(id,action='open',recovery=null){
    if(current.status!=='Completed'){await checkWork(id);if(current?.id!==id)return;if(workState.state!=='scheduled'){workFold.open=true;workFold.scrollIntoView({block:'start'});note('Check the work appointment before preparing an invoice.');return;}}
    copy(true);
   }
- }catch(e){$('#records').textContent=e.message;}
+ }catch(e){if(!$('#dashboard').hidden)$('#agendaError').textContent=e.message;else $('#records').textContent=e.message;}
 }
 
 function field(k){return form.elements.namedItem(k)}
@@ -288,7 +288,7 @@ function update(){let sum=$$('.price').reduce((a,p)=>a+(cents(p.value)||0),0);$(
  $('#convert').textContent=linkedInvoiceId?'Open existing invoice':'Prepare invoice from estimate';
  captureDraft();
 }
-function edit(d,preserveView=false){draftKey=null;draftStatus.hidden=true;const scroll=window.scrollY;if((!preserveView&&!d.id)||d.kind!=='estimate'){visitEpoch++;workEpoch++;visitState={state:'not_scheduled'};workState={state:'not_scheduled'};visitRescheduled=workRescheduled=false;linkedInvoiceId=null;}else if(preserveView&&d.id!==current?.id){visitEpoch++;workEpoch++;visitState={state:'not_scheduled'};workState={state:'not_scheduled'};visitRescheduled=workRescheduled=false;linkedInvoiceId=null;}messageMode='text';showCopyOptions=false;current=structuredClone(d);historical=Boolean(d.id&&versions[0]?.revision!==d.revision);$('#home').hidden=true;$('#editor').hidden=false;form.reset();prepareTimeMenus(d);$('#heading').textContent=nameOf[d.kind];$('#revision').textContent=d.number?d.number+' · Revision '+d.revision+(historical?' (previous version)':''):'New document';
+function edit(d,preserveView=false){draftKey=null;draftStatus.hidden=true;const scroll=window.scrollY;if((!preserveView&&!d.id)||d.kind!=='estimate'){visitEpoch++;workEpoch++;visitState={state:'not_scheduled'};workState={state:'not_scheduled'};visitRescheduled=workRescheduled=false;linkedInvoiceId=null;}else if(preserveView&&d.id!==current?.id){visitEpoch++;workEpoch++;visitState={state:'not_scheduled'};workState={state:'not_scheduled'};visitRescheduled=workRescheduled=false;linkedInvoiceId=null;}messageMode='text';showCopyOptions=false;current=structuredClone(d);historical=Boolean(d.id&&versions[0]?.revision!==d.revision);$('#home').hidden=true;$('#dashboard').hidden=true;$('#officeNav').hidden=true;$('#editor').hidden=false;form.reset();prepareTimeMenus(d);$('#heading').textContent=nameOf[d.kind];$('#revision').textContent=d.number?d.number+' · Revision '+d.revision+(historical?' (previous version)':''):'New document';
  field('status').replaceChildren(...statuses[d.kind].map(s=>{const o=make('option',s);o.value=s;return o;}));for(const k of ['name','address','phone','email','date','visitDate','visitTime','visitDuration','completed','schedule','time','workDuration','permission','utility','notes','status','related','paymentDate','project','species','treeId','dbh','height','canopy','health','recommendations','conclusion'])set(k,d[k]);const location=addressParts(d);set('address',location.streetAddress);set('city',location.city);set('zip',location.zip);field('city').required=d.kind==='estimate'&&(!d.id||Boolean(location.city));set('date',d.date||today());set('visitDuration',d.visitDuration||30);set('workDuration',d.workDuration||120);set('status',d.kind==='estimate'&&!d.id?'Draft':d.status||'Draft');set('actual',d.actual==null?'':d.actual/100);set('paid',d.paid==null?'':d.paid/100);field('haulBrush').checked=d.kind==='estimate'&&d.haulBrush===true;
  $('#visitDateLabel').textContent=d.kind==='estimate'?'Estimate visit':'Site visit / inspection';$('#calendarFields').hidden=d.kind!=='estimate';$('#visitNotice').textContent='Choose the estimate visit date above and a start time.';$('#workNotice').textContent='Choose the work date, start time and duration.';$('#pricing').hidden=d.kind==='report';$('#reportFields').hidden=d.kind!=='report';$('#estimateFields').hidden=d.kind!=='estimate';$('#invoiceFields').hidden=d.kind!=='invoice';$('#convert').hidden=d.kind!=='estimate'||!d.id;$('#duplicate').hidden=!d.id;$('#export').hidden=!d.id;
  $('#items').replaceChildren();if(d.kind!=='report')for(const i of d.items?.length?d.items:[{description:'',cents:null}])addItem(i);
@@ -368,9 +368,100 @@ $('#back').onclick=()=>{
    if(!recovered){if(!confirm('Autosave is unavailable. Leave without saving?'))return;}
   }else if(!confirm('Discard unsaved changes?'))return;
  }
- visitEpoch++;workEpoch++;$('#editor').hidden=true;$('#home').hidden=false;renderDrafts();list();
+ visitEpoch++;workEpoch++;$('#editor').hidden=true;showPage(activePage);
 };
 for(const b of $$('[data-new]'))b.onclick=()=>{versions=[];edit({kind:b.dataset.new,date:today(),status:'Draft'});};
 for(const b of $$('[data-kind]'))b.onclick=()=>{filter=b.dataset.kind;for(const x of $$('[data-kind]'))x.classList.toggle('active',x===b);renderRecords();};
-let timer;$('#search').oninput=()=>{clearTimeout(timer);timer=setTimeout(list,250);};renderDrafts();list();
+
+let activePage='today',agendaDay=estimateToday(),agendaEpoch=0,openingAgenda=false;
+const dateShift=(day,n)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+const dayLabel=day=>new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'}).format(new Date(day+'T12:00:00Z'));
+const agendaTime=t=>new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'}).format(new Date(t));
+const eventDay=e=>e.allDay?e.start:estimateToday(new Date(e.start));
+function actionButton(text,fn,cls='secondary'){const b=make('button',text,cls);b.type='button';b.onclick=fn;return b;}
+async function agendaOpen(id,action='open'){if(openingAgenda)return;openingAgenda=true;try{await open(id,action);}finally{openingAgenda=false;}}
+function agendaLink(text,href,target=false){const a=make('a',text);a.href=href;if(target){a.target='_blank';a.rel='noopener noreferrer';}return a;}
+function showPage(page){
+ if(!$('#editor').hidden)return;
+ activePage=page;agendaEpoch++;$('#officeNav').hidden=false;
+ for(const b of $$('[data-page]')){if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
+ $('#dashboard').hidden=page==='office';$('#home').hidden=page!=='office';
+ $('#back').textContent=page==='office'?'← All records':page==='calendar'?'← Calendar':'← Today';
+ if(page==='office'){renderDrafts();list();}
+ else{if(page==='today')agendaDay=estimateToday();void loadAgenda();}
+ window.scrollTo(0,0);
+}
+function renderAgenda(events,first,days,officeRecords){
+ const root=$('#agendaEvents');root.replaceChildren();
+ const byId=new Map(officeRecords.map(r=>[r.id,r]));
+ if(!events.length){root.append(make('p',days===1?'No appointments scheduled for today.':'No appointments in this date range.','agenda-empty'));return;}
+ let previous='';
+ for(const e of events){
+  const day=eventDay(e)<first?first:eventDay(e);
+  if(days>1&&day!==previous){root.append(make('p',dayLabel(day),'agenda-day'));previous=day;}
+  const card=make('article','','agenda-card'),kind=e.kind==='visit'?'Estimate visit':e.kind==='work'?'Tree work':'Calendar event';
+  const time=e.allDay?'All day':(eventDay(e)<first?'In progress from earlier':agendaTime(e.start));
+  card.append(make('span',kind,'agenda-kind'),make('p',time,'agenda-time'),make('strong',e.contact?.name||e.title));
+  const address=e.location||e.contact?.address;if(address)card.append(make('p',address));
+  const actions=make('div','','agenda-buttons');
+  if(address)actions.append(agendaLink('Directions','https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address),true));
+  const raw=String(e.contact?.phone||'').trim(),digits=raw.replace(/\D/g,'');
+  if(/^[+\d().\s-]+$/.test(raw)&&digits.length>=7&&digits.length<=15){const phone=(raw.startsWith('+')?'+':'')+digits;actions.append(agendaLink('Call','tel:'+phone),agendaLink('Text','sms:'+phone));}
+  if(e.docId){
+   actions.append(actionButton('Open estimate',()=>agendaOpen(e.docId)));
+   const r=byId.get(e.docId);
+   // Actual calendar appointment takes priority over cached booking state.
+   if(r){const actual={...r,[e.kind+'_state']:'scheduled'},next=nextAction(actual);
+    if(next&&next.action!=='open')actions.append(actionButton(next.label,()=>agendaOpen(next.id||r.id,next.action==='invoice'?'open':next.action),''));
+   }
+  }
+  if(actions.childNodes.length)card.append(actions);root.append(card);
+ }
+}
+function renderAttention(rows){
+ const root=$('#agendaAttention');root.replaceChildren();
+ const recovered=readDrafts();
+ if(recovered.length){const card=make('article','','agenda-card');card.append(make('strong',recovered.length+' unfinished '+(recovered.length===1?'draft':'drafts')+' on this device'),make('p','Continue your unsaved work from Office.'),actionButton('Open Office',()=>showPage('office')));root.append(card);}
+ const relevant=rows.filter(r=>{
+  if(r.kind==='invoice')return r.status!=='Paid';
+  if(r.kind!=='estimate'||r.status==='Declined'||r.invoice_id)return false;
+  if(r.work_state==='scheduled')return r.status==='Completed'||(r.work_start&&Date.parse(r.work_start)<Date.now());
+  if(r.status==='Draft'&&r.visit_state==='scheduled'&&r.visit_start&&Date.parse(r.visit_start)>Date.now())return false;
+  return true;
+ });
+ if(!relevant.length&&!recovered.length){root.append(make('p','Nothing needs attention right now.','agenda-empty'));return;}
+ for(const r of relevant.slice(0,8)){
+  const next=nextAction(r);if(!next)continue;
+  const card=make('article','','agenda-card'),actions=make('div','','agenda-buttons');
+  card.append(make('span',next.stage,'agenda-kind'),make('strong',r.name),make('p',r.address));
+  actions.append(actionButton('Open record',()=>agendaOpen(r.id)));
+  if(next.action!=='open')actions.append(actionButton(next.label,()=>agendaOpen(next.id||r.id,next.action==='invoice'?'open':next.action),''));
+  card.append(actions);root.append(card);
+ }
+ if(relevant.length>8)root.append(actionButton('See all records in Office',()=>showPage('office')));
+}
+async function loadAgenda(){
+ const epoch=++agendaEpoch,first=agendaDay,days=activePage==='today'?1:7;
+ $('#agendaTitle').textContent=days===1?'Today':'Calendar';
+ $('#agendaDate').textContent=days===1?dayLabel(first):dayLabel(first)+' – '+dayLabel(dateShift(first,6));
+ $('#appointmentsTitle').textContent=days===1?"Today's agenda":'Upcoming appointments';
+ $('#agendaControls').hidden=days===1;$('#attention').hidden=days!==1;$('#agendaError').textContent='';
+ $('#agendaEvents').replaceChildren(make('p','Loading Google Calendar…'));
+ if(days===1)$('#agendaAttention').replaceChildren(make('p','Loading office records…'));
+ const recordsPromise=api('/api/documents').then(d=>d.documents);
+ const eventsPromise=api('/api/agenda?date='+encodeURIComponent(first)+'&days='+days);
+ // Independent errors: a calendar problem must not hide the Office records.
+ const [events,office]=await Promise.allSettled([eventsPromise,recordsPromise]);
+ if(epoch!==agendaEpoch||$('#dashboard').hidden)return;
+ if(events.status==='fulfilled')renderAgenda(events.value.events,first,days,office.status==='fulfilled'?office.value:[]);
+ else $('#agendaEvents').replaceChildren(make('p',events.reason.message,'agenda-error'));
+ if(days===1){if(office.status==='fulfilled')renderAttention(office.value);else $('#agendaAttention').replaceChildren(make('p',office.reason.message,'agenda-error'));}
+}
+for(const b of $$('[data-page]'))b.onclick=()=>{if(b.dataset.page==='calendar')agendaDay=estimateToday();showPage(b.dataset.page);};
+$('#refreshAgenda').onclick=()=>{if(activePage==='today')agendaDay=estimateToday();void loadAgenda();};
+$('#previousWeek').onclick=()=>{agendaDay=dateShift(agendaDay,-7);void loadAgenda();};
+$('#nextWeek').onclick=()=>{agendaDay=dateShift(agendaDay,7);void loadAgenda();};
+$('#currentWeek').onclick=()=>{agendaDay=estimateToday();void loadAgenda();};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!$('#dashboard').hidden){if(activePage==='today')agendaDay=estimateToday();void loadAgenda();}});
+let timer;$('#search').oninput=()=>{clearTimeout(timer);timer=setTimeout(list,250);};showPage('today');
 

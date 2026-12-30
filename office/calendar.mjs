@@ -137,3 +137,32 @@ export async function syncCalendar(env,doc,kind,fetcher=fetch){
  return {start:start.toISOString(),end:end.toISOString(),rescheduled};
 }
 
+
+// Read-only agenda: use the real shared calendar, including manually added events.
+export async function readAgenda(env,date,days=1,fetcher=fetch){
+ if(!['1','7'].includes(String(days))||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new CalendarError('Choose a valid agenda date.');
+ const start=localStart(date,'00:00'),next=new Date(date+'T00:00:00Z');
+ next.setUTCDate(next.getUTCDate()+Number(days));
+ const end=localStart(next.toISOString().slice(0,10),'00:00');
+ const id=sharedCalendarId(env),{access}=await token(env,fetcher);
+ const params=new URLSearchParams({timeMin:start.toISOString(),timeMax:end.toISOString(),singleEvents:'true',showDeleted:'false',orderBy:'startTime',maxResults:'250'});
+ const events=[];
+ for(let page=0;page<10;page++){
+  const r=await fetcher('https://www.googleapis.com/calendar/v3/calendars/'+encodeURIComponent(id)+'/events?'+params,{headers:{Authorization:'Bearer '+access},signal:AbortSignal.timeout(10000)});
+  if(!r.ok)throw new CalendarError('Could not load Google Calendar. Try again.',503);
+  const data=await r.json();
+  for(const e of data.items||[]){
+   if(e.status==='cancelled')continue;
+   const start=e.start?.dateTime||e.start?.date,end=e.end?.dateTime||e.end?.date;
+   if(!start||!end||!Number.isFinite(Date.parse(start))||!Number.isFinite(Date.parse(end)))continue;
+   const owner=e.extendedProperties?.private,kind=owner?.excelAppointment;
+   const docId=typeof owner?.excelDocument==='string'&&/^[a-f0-9-]{36}$/.test(owner.excelDocument)&&['visit','work'].includes(kind)?owner.excelDocument:null;
+   // Only link a document if the event ID also matches the Office ownership convention.
+   const linked=docId&&e.id===await appointmentId({id:docId},kind);
+   events.push({title:String(e.summary||'Busy').slice(0,300),location:String(e.location||'').slice(0,500),start,end,allDay:!e.start.dateTime,kind:linked?kind:null,docId:linked?docId:null});
+  }
+  if(!data.nextPageToken)return events;
+  params.set('pageToken',data.nextPageToken);
+ }
+ throw new CalendarError('Too many events to show this agenda. Try a shorter date range.',503);
+}

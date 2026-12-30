@@ -1,5 +1,5 @@
 import {addressParts,fullServiceAddress} from './public/address.js';
-import {syncCalendar,readAppointmentCalendar,CalendarError} from './calendar.mjs';
+import {syncCalendar,readAppointmentCalendar,readAgenda,CalendarError} from './calendar.mjs';
 import {makePDF} from './public/pdf.js';
 const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const decode=s=>JSON.parse(new TextDecoder().decode(b64(s)));
@@ -97,6 +97,20 @@ export default {async fetch(req,env){
  if(env.OFFICE_ENABLED!=='yes'||!env.OFFICE_DB)return new Response('Office app is being configured.',{status:503,headers});
  const u=new URL(req.url),p=u.pathname,db=env.OFFICE_DB;
  try{
+  if(p==='/api/agenda'&&req.method==='GET'){
+   try{
+    const events=await readAgenda(env,u.searchParams.get('date')||'',u.searchParams.get('days')||'1');
+    // Only return contact information for events that correspond to existing Office estimates.
+    const ids=[...new Set(events.map(e=>e.docId).filter(Boolean))];
+    const contacts=new Map();
+    for(let i=0;i<ids.length;i+=80){
+     const chunk=ids.slice(i,i+80);
+     const {results}=await db.prepare("SELECT id,name,address,json_extract(payload,'$.phone') AS phone FROM office_versions v WHERE kind='estimate' AND id IN ("+chunk.map(()=>'?').join(',')+") AND revision=(SELECT MAX(revision) FROM office_versions WHERE id=v.id)").bind(...chunk).all();
+     for(const c of results)contacts.set(c.id,c);
+    }
+    return res({events:events.map(e=>({...e,contact:contacts.get(e.docId)||null,docId:contacts.has(e.docId)?e.docId:null}))});
+   }catch(e){return res({error:e instanceof CalendarError?e.message:'Could not load the agenda. Try again.'},e instanceof CalendarError?e.status:503);}
+  }
   if(p==='/api/documents'&&req.method==='GET'){
    const q=clean(u.searchParams.get('q'),200).toLowerCase();
    await ensureCalendarState(db);
